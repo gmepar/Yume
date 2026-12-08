@@ -1,18 +1,13 @@
-import { Asset } from 'expo-asset';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useEffect, useRef } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 
 export function useIncomingRingtone(source: number, enabled: boolean) {
   const stopCurrentTrack = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!enabled) return;
-    // Use the browser's playback promise to handle autoplay blocking gracefully.
-    const webPlayer = Platform.OS === 'web' ? new Audio(Asset.fromModule(source).uri) : undefined;
-    const nativePlayer = Platform.OS === 'web' ? undefined : createAudioPlayer(source);
-    const track = webPlayer ?? nativePlayer;
-    if (!track) return;
+    const track = createAudioPlayer(source);
     let stopped = false;
     let fade: ReturnType<typeof setInterval> | undefined;
 
@@ -26,7 +21,7 @@ export function useIncomingRingtone(source: number, enabled: boolean) {
       clearInterval(fade);
       track.loop = true;
       track.volume = 0.06;
-      void Promise.resolve(track.play()).catch(() => undefined);
+      track.play();
 
       const started = Date.now();
       fade = setInterval(() => {
@@ -37,11 +32,7 @@ export function useIncomingRingtone(source: number, enabled: boolean) {
     };
 
     stopCurrentTrack.current = pause;
-    if (webPlayer) {
-      play();
-    } else {
-      void setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).then(play).catch(() => undefined);
-    }
+    void setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).then(play).catch(() => undefined);
 
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') play();
@@ -52,11 +43,7 @@ export function useIncomingRingtone(source: number, enabled: boolean) {
       stopped = true;
       subscription.remove();
       pause();
-      if (webPlayer) {
-        webPlayer.removeAttribute('src');
-        webPlayer.load();
-      }
-      nativePlayer?.remove();
+      track.remove();
       stopCurrentTrack.current = () => undefined;
     };
   }, [enabled, source]);

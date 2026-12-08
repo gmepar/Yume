@@ -16,7 +16,6 @@ export { default as Cloud } from 'lucide-react-native/icons/cloud';
 export { default as Flame } from 'lucide-react-native/icons/flame';
 export { default as Headphones } from 'lucide-react-native/icons/headphones';
 export { default as House } from 'lucide-react-native/icons/house';
-export { default as Languages } from 'lucide-react-native/icons/languages';
 export { default as Mic } from 'lucide-react-native/icons/mic';
 export { default as MicOff } from 'lucide-react-native/icons/mic-off';
 export { default as Moon } from 'lucide-react-native/icons/moon';

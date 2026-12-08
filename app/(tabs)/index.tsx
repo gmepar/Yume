@@ -75,10 +75,10 @@ export default function HomeScreen() {
               <View style={styles.demoIcon}><Phone size={22} color="#DE8A76" strokeWidth={1.5} /></View>
               <View style={styles.demoCaption}>
                 <Text style={styles.cardTitle}>Try a wake-up call</Text>
-                <Text style={pageText.body}>Hear Yume and try recording a dream.</Text>
+                <Text style={pageText.body}>Preview the ringtone and hear Yume speak.</Text>
               </View>
             </View>
-            <Action icon={Phone} label="Simulate Wake-Up Call" onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })} primary />
+            <Action icon={Phone} label="Test Incoming Call" onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })} primary />
           </Surface>
         </View>
 

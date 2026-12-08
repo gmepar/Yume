@@ -1,33 +1,30 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { decode, encode } from 'base64-arraybuffer';
+import { decode } from 'base64-arraybuffer';
 import * as files from 'expo-file-system/legacy';
-import { Platform } from 'react-native';
 import {
   audioTypes,
   dreamArtBucket,
   dreamAudioBucket,
-  isLanguageCode,
+  isLatinText,
   isRecord,
   isText,
   maxAudioBytes,
   parseDreamAnalysis,
   type DreamAnalysis,
-  type DreamDialogueTurn,
-  type DreamPersona,
 } from '../../../supabase/functions/_shared/analysis';
 import type { DreamEntry } from '../../store/useYumeStore';
-import { getDemoAnalysis, getDemoReply, getDemoTranscription } from './demo';
+import { getDemoAnalysis } from './demo';
 import { isCloudConfigured, requireCloudSession, supabase } from './supabase';
 
-export { dreamBiomes, dreamOmens, parseDreamAnalysis } from '../../../supabase/functions/_shared/analysis';
-export type { DreamAnalysis, DreamBiome, DreamDialogueTurn, DreamOmen, DreamPersona } from '../../../supabase/functions/_shared/analysis';
-export { getDreamGreeting } from './demo';
+export { dreamBiomes, dreamOmens, isLatinText, parseDreamAnalysis } from '../../../supabase/functions/_shared/analysis';
+export type { DreamAnalysis, DreamBiome, DreamOmen, DreamPersona } from '../../../supabase/functions/_shared/analysis';
+export { dreamGreeting, dreamNudges } from '../../../supabase/functions/_shared/call-script';
+export { sampleDreamFragments } from './demo';
 export { isCloudConfigured } from './supabase';
 export const isDreamCloudEnabled = isCloudConfigured;
 
 type AudioExtension = keyof typeof audioTypes;
-type DialogueRequest = { turns: DreamDialogueTurn[]; persona: DreamPersona; language?: string; demo?: boolean };
-type AnalysisRequest = { transcript: string; language?: string; generateArt?: boolean; entryId?: string; demo?: boolean };
+type AnalysisRequest = { transcript: string; generateArt?: boolean; entryId?: string; demo?: boolean };
 type ArtResult = { artUrl?: string; artPath?: string };
 
 function isAudioExtension(value: string): value is AudioExtension {
@@ -35,16 +32,6 @@ function isAudioExtension(value: string): value is AudioExtension {
 }
 
 async function readRecording(uri: string) {
-  if (Platform.OS === 'web') {
-    const response = await fetch(uri);
-    if (!response.ok) throw new Error('The recording is no longer available.');
-    const blob = await response.blob();
-    if (!blob.size || blob.size > maxAudioBytes) throw new Error('The recording is empty or too large.');
-    const mime = blob.type.split(';')[0];
-    const extension = (Object.keys(audioTypes) as AudioExtension[]).find((type) => audioTypes[type] === mime) ?? 'webm';
-    return { extension, base64: encode(await blob.arrayBuffer()) };
-  }
-
   const info = await files.getInfoAsync(uri);
   if (!info.exists || info.isDirectory) throw new Error('The recording is no longer available on this device.');
   if (!info.size || info.size > maxAudioBytes) throw new Error('The recording is empty or too large.');
@@ -54,12 +41,14 @@ async function readRecording(uri: string) {
   return { extension, base64 };
 }
 
-async function invoke(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function invoke(body: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
   if (!supabase) throw new Error('Cloud services are unavailable.');
   const session = await requireCloudSession();
+  if (signal?.aborted) throw new Error('The request was canceled.');
   const { data, error } = await supabase.functions.invoke<unknown>('dream-voice', {
     body,
     headers: { Authorization: `Bearer ${session.access_token}` },
+    signal,
   });
   if (error) {
     if (error instanceof FunctionsHttpError) {
@@ -72,34 +61,21 @@ async function invoke(body: Record<string, unknown>): Promise<Record<string, unk
   return data;
 }
 
-export async function transcribeDream(audioUri: string, language?: string, turnIndex = 0, demo = false) {
-  if (demo || !isCloudConfigured) return getDemoTranscription(language, turnIndex);
-
+export async function transcribeDream(audioUri: string) {
   const recording = await readRecording(audioUri);
   const data = await invoke({ action: 'transcribe', ...recording });
-  if (typeof data.transcript !== 'string' || !isLanguageCode(data.language)) {
+  if (data.language !== 'en' || (data.transcript !== '' && !isLatinText(data.transcript))) {
     throw new Error('The transcription service returned an unexpected response.');
   }
-  return { transcript: data.transcript, language: data.language === 'und' ? language ?? 'und' : data.language };
+  return { transcript: data.transcript, language: 'en' as const };
 }
 
-export async function getDreamReply({ turns, persona, language, demo = false }: DialogueRequest) {
-  const userTurns = turns.filter((turn) => turn.role === 'user');
-  if (!userTurns.length || userTurns.length > 2) return { message: '', language: language ?? 'und' };
-  if (demo || !isCloudConfigured) return getDemoReply(userTurns.length - 1, language, userTurns.at(-1)?.text);
-
-  const data = await invoke({ action: 'reply', turns, persona, language });
-  if (!isText(data.message) || !isLanguageCode(data.language)) {
-    throw new Error('Yume’s reply could not be read.');
-  }
-  return { message: data.message, language: data.language };
-}
-
-export async function analyzeDream({ transcript, language, generateArt = true, entryId, demo = false }: AnalysisRequest): Promise<{ analysis: DreamAnalysis } & ArtResult> {
+export async function analyzeDream({ transcript, generateArt = true, entryId, demo = false }: AnalysisRequest): Promise<{ analysis: DreamAnalysis } & ArtResult> {
   if (!isText(transcript)) throw new Error('There is no spoken dream to analyze yet.');
-  if (demo || !isCloudConfigured) return { analysis: getDemoAnalysis(transcript, language) };
+  if (!isLatinText(transcript)) throw new Error('Use English for your dream notes.');
+  if (demo || !isCloudConfigured) return { analysis: getDemoAnalysis(transcript) };
 
-  const data = await invoke({ action: 'analyze', transcript, language, generateArt, entryId });
+  const data = await invoke({ action: 'analyze', transcript, generateArt, entryId });
   return {
     analysis: parseDreamAnalysis(data.analysis),
     artUrl: isText(data.artUrl) ? data.artUrl : undefined,
@@ -107,17 +83,20 @@ export async function analyzeDream({ transcript, language, generateArt = true, e
   };
 }
 
-export async function synthesizeDreamSpeech({ message, language, persona }: { message: string; language: string; persona: DreamPersona }): Promise<string | undefined> {
-  if (!isCloudConfigured || !isText(message)) return undefined;
+export async function synthesizeDreamSpeech(message: string, signal?: AbortSignal): Promise<string | undefined> {
+  if (!isCloudConfigured || !isText(message) || signal?.aborted) return undefined;
 
   try {
-    const data = await invoke({ action: 'speech', message, language, persona });
-    if (!isText(data.wav)) return undefined;
-    if (Platform.OS === 'web') return `data:audio/wav;base64,${data.wav}`;
+    const data = await invoke({ action: 'speech', message }, signal);
+    if (!isText(data.wav) || signal?.aborted) return undefined;
     if (!files.cacheDirectory) return undefined;
 
     const uri = `${files.cacheDirectory}yume-voice-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`;
     await files.writeAsStringAsync(uri, data.wav, { encoding: files.EncodingType.Base64 });
+    if (signal?.aborted) {
+      await files.deleteAsync(uri, { idempotent: true });
+      return undefined;
+    }
     return uri;
   } catch {
     return undefined;
@@ -156,7 +135,7 @@ export async function syncDreamEntry(entry: DreamEntry): Promise<void> {
     local_date: entry.localDate,
     status: entry.status,
     transcript: entry.transcript ?? null,
-    detected_language: entry.language ?? entry.analysis?.detected_language ?? null,
+    detected_language: entry.analysis?.detected_language ?? null,
     analysis: entry.analysis ?? null,
     audio_paths: audioPaths,
     art_path: entry.artPath ?? null,

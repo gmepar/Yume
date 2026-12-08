@@ -2,7 +2,7 @@
   <img src="docs/assets/yume-banner.svg" width="960" alt="Yume · 夢">
 </p>
 
-<p align="center"><strong>A quiet wake-up call and a voice journal for the dreams you want to keep.</strong></p>
+<p align="center"><strong>A quiet wake-up call and an English voice journal for iOS and Android.</strong></p>
 
 <p align="center">
   <a href="https://docs.expo.dev/"><img src="https://img.shields.io/badge/Expo-SDK%2054-5B544B?style=flat-square&amp;labelColor=1D1B18&amp;logo=expo&amp;logoColor=EAE4D7" alt="Expo SDK 54"></a>
@@ -29,12 +29,12 @@
   </tr>
 </table>
 
-Captured from the local web build at 390 × 844. The dream journal is the current archive for recordings, readings, and check-ins.
+App previews at 390 × 844. The dream journal holds recordings, readings, and morning check-ins.
 
 ## The Morning Loop
 
-1. **Wake and remember.** Set a recurring alarm, then answer Yume’s wake-up call. Speak a dream aloud and let a patient pause give you time to remember. A **No dream today** check-in keeps the morning streak going.
-2. **Read through two lenses.** The psychology lens offers a reflection and a journaling prompt. The folklore lens explores a dream through traditional symbolism and superstition. With cloud AI configured, the call and readings can follow the language you speak, including English and Georgian.
+1. **Wake and remember.** Answer a recurring wake-up call. Yume says good morning in a soft voice and listens while you speak. After about five seconds of quiet, she may offer a short nudge, up to twice in a call. A **No dream today** check-in keeps the morning streak going.
+2. **Read through two lenses.** The psychology lens offers a reflection and a journaling prompt. The folklore lens explores the same dream through traditional symbolism and superstition. Calls and readings are in English.
 3. **Return to the journal.** Replay recordings, revisit readings, and keep the illustrations that accompany your dreams. The [roadmap](#roadmap) extends that practice with Omamori Charms, the Hanafuda Deck, and the Emakimono Realm.
 
 ## Sumi Twilight
@@ -49,37 +49,34 @@ Captured from the local web build at 390 × 844. The dream journal is the curren
 
 [Theme tokens](src/theme/tokens.ts) · [Square brand mark](docs/assets/yume-logo.svg)
 
-## Quick Start
+## Quick Start for iOS and Android
 
 Use Node.js 22 or newer on a supported LTS release.
-
-### Local web demo
-
-```sh
-npm ci
-npm run web
-```
-
-On **Home**, choose **Simulate Wake-Up Call → Answer → Use sample dream → End Call & Analyze**. You can also type a short dream in English or Georgian. The demo runs without cloud credentials and keeps its journal on the same browser. Sample dreams and journal examples stay out of the streak.
 
 ### Expo Go on a phone
 
 ```sh
-npm start -- --go
+npm ci
+npx expo start --go
 ```
 
-Scan the terminal QR code with an SDK 54-compatible build of Expo Go. On Android, install the matching build from Expo. On an iPhone, Expo’s `eas go` command can distribute an SDK 54 build through your TestFlight team with an Apple Developer Program membership. You can also run a native development build from a Mac. [Android download](https://expo.dev/go?sdkVersion=54&platform=android&device=true) · [iPhone setup](https://expo.dev/go?sdkVersion=54&platform=ios&device=true)
+Scan the QR code with an Expo Go build that supports SDK 54. On Android, install the matching build from Expo. On an iPhone, Expo’s `eas go` command can distribute one through your TestFlight team with an Apple Developer Program membership. [Android download](https://expo.dev/go?sdkVersion=54&platform=android&device=true) · [iPhone setup](https://expo.dev/go?sdkVersion=54&platform=ios&device=true)
 
-<details>
-<summary>Test alarms and recording in a native development build</summary>
+```sh
+npx expo start --go --tunnel
+```
 
-Run `npm run android` with Android Studio, the Android SDK, and a JDK. On macOS with Xcode, run `npm run ios`. Reconnect to an installed build with `npm start -- --dev-client`. Use this build to test scheduled calls, custom notification sounds, and the `yume://` scheme. [Expo local development builds](https://docs.expo.dev/guides/local-app-development/)
+Use the tunnel command if your phone can’t reach your computer over the local network. In **Rest**, tap **Test Incoming Call → Answer** to hear Yume using the device’s English speech voices. The call and local recording work without cloud credentials. To preview a finished reading, open **Journal** and tap **Load sample entries**.
 
-1. In **Alarm**, enable a recurring alarm a minute or two ahead and grant notification permission. On Android 12 and later, enable **Alarms & reminders** for precise timing.
-2. Test with Yume open and with the phone locked. Tap the alarm notification to open the call from the lock screen. Delivery and sound follow the device’s notification and Focus settings.
-3. **Answer**, grant microphone permission, and speak. Pause for at least 4.5 seconds for a follow-up. **Mute / Need a second** suspends the countdown, and **End Call & Analyze** saves the recording.
+### Native development builds
 
-</details>
+Run `npm run android` with Android Studio, the Android SDK, and a JDK. On macOS with Xcode, run `npm run ios`. Reconnect to an installed build with `npx expo start --dev-client`. Use a development build to test custom ringtone delivery, the `yume://wake-call` link, and Android’s lock-screen call presentation. [Expo local development builds](https://docs.expo.dev/guides/local-app-development/)
+
+1. In **Alarm**, set a recurring alarm a minute or two ahead and grant notification permission. On Android, enable **Alarms & reminders** for exact timing and allow full-screen alerts if prompted.
+2. Test with Yume open and with the phone locked. Android can open the call full-screen while locked if the system allows it. On iOS, tap the time-sensitive notification to open the incoming call. Sound and delivery follow system notification and Focus settings.
+3. **Answer**, grant microphone permission, and speak. Pause for about five seconds to hear a nudge. **Mute / Pause** puts the microphone on hold. **End Call & Save** keeps the recording on the device and starts analysis when the cloud is configured.
+
+If you already had an alarm in an older Android build, save it again in the development build to switch it to full-screen delivery.
 
 ### Optional live AI and cloud storage
 
@@ -92,7 +89,7 @@ supabase secrets set --env-file PATH_TO_SERVER_SECRETS_ENV
 supabase functions deploy dream-voice
 ```
 
-Put `OPENAI_API_KEY` in the server secrets file outside the repository. Restart Expo after editing `.env`. Recordings are saved before analysis, and you can retry an interrupted reading from the journal. [Backend setup and model configuration](supabase/README.md)
+Put `OPENAI_API_KEY` in the server secrets file outside the repository. Restart Expo after editing `.env`. The cloud uses a soft English voice, transcribes recordings, and creates the two readings. You can retry an interrupted reading from the journal. [Backend setup and model configuration](supabase/README.md)
 
 ## Roadmap
 
@@ -104,10 +101,10 @@ Put `OPENAI_API_KEY` in the server secrets file outside the repository. Restart 
 
 ```sh
 npx tsc --noEmit
-npm run export -- --platform all
+npx expo export --platform ios --platform android
 ```
 
-Metro writes the iOS, Android, and web bundles to `dist`.
+Metro writes the iOS and Android bundles to the ignored `dist` directory.
 
 <details>
 <summary>Illustration notes</summary>

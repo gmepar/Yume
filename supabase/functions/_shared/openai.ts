@@ -1,7 +1,7 @@
 import { decode, encode } from 'npm:base64-arraybuffer@1.0.2';
 // @deno-types="npm:@types/ws@8.18.2"
 import WebSocket from 'npm:ws@8.23.1';
-import { audioTypes, isLanguageCode, isRecord, type DreamPersona } from './analysis.ts';
+import { audioTypes, isLatinText, isRecord } from './analysis.ts';
 
 type ChatMessage = { role: 'system' | 'user'; content: string };
 type AudioExtension = keyof typeof audioTypes;
@@ -50,14 +50,19 @@ export async function transcribeRecording(base64: string, extension: AudioExtens
   const data = new FormData();
   data.append('model', 'gpt-transcribe');
   data.append('response_format', 'json');
+  data.append('languages[]', 'en');
+  data.append('prompt', 'An English dream journal recording. Transcribe the speaker’s words faithfully.');
   data.append('file', new Blob([decode(base64)], { type: audioTypes[extension] }), `dream.${extension}`);
 
   const response = await openAI('audio/transcriptions', data, 45_000);
   if (!isRecord(response) || typeof response.text !== 'string') throw new Error('OpenAI produced no transcription.');
-  const firstLanguage: unknown = Array.isArray(response.languages) ? response.languages[0] : undefined;
-  const code = isRecord(firstLanguage) && typeof firstLanguage.code === 'string' ? firstLanguage.code.toLowerCase() : undefined;
-  const language = isLanguageCode(code) ? code : 'und';
-  return { transcript: response.text.trim(), language };
+  const transcript = response.text.trim();
+  const containsOtherLanguage = Array.isArray(response.languages) && response.languages.some((language: unknown) =>
+    isRecord(language) && language.code !== 'en' && language.code !== 'eng'
+  );
+  if (transcript && (containsOtherLanguage || !isLatinText(transcript))) return undefined;
+
+  return { transcript, language: 'en' as const };
 }
 
 export async function generateImage(prompt: string, userId: string) {
@@ -102,8 +107,16 @@ function packWav(chunks: Uint8Array[]) {
   return encode(buffer);
 }
 
-export function synthesizeSpeech(message: string, language: string, persona: DreamPersona): Promise<string> {
+function speechWords(text: string) {
+  return text.toLowerCase().match(/[a-z]+/g)?.join(' ');
+}
+
+export function synthesizeSpeech(message: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('Speech generation was canceled.'));
+      return;
+    }
     const socket = new WebSocket('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini', {
       headers: { Authorization: `Bearer ${apiKey()}` },
       maxPayload: 1024 * 1024,
@@ -112,9 +125,16 @@ export function synthesizeSpeech(message: string, language: string, persona: Dre
     const chunks: Uint8Array[] = [];
     const timer = setTimeout(() => stop('Speech generation timed out.'), 12_000);
     const send = (event: object) => socket.send(JSON.stringify(event));
+    let spoken = '';
+    let settled = false;
+    const abort = () => stop('Speech generation was canceled.');
+    signal.addEventListener('abort', abort, { once: true });
 
     function stop(error?: string) {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
       if (error) reject(new Error(error));
       else resolve(packWav(chunks));
       if (socket.readyState === WebSocket.OPEN) socket.close();
@@ -126,8 +146,8 @@ export function synthesizeSpeech(message: string, language: string, persona: Dre
       session: {
         type: 'realtime',
         output_modalities: ['audio'],
-        instructions: `Read the text aloud verbatim in language ${language}. Speak softly, clearly and slowly. Do not translate the text, answer it, or add any words.`,
-        audio: { output: { format: { type: 'audio/pcm', rate: 24_000 }, voice: persona === 'baku' ? 'cedar' : 'marin' } },
+        instructions: 'Read the supplied text aloud verbatim in English once. Use a soft, calm, warm feminine delivery with unhurried pauses. Do not add any words.',
+        audio: { output: { format: { type: 'audio/pcm', rate: 24_000 }, speed: 0.88, voice: 'shimmer' } },
       },
     }));
     socket.on('message', (data) => {
@@ -148,8 +168,13 @@ export function synthesizeSpeech(message: string, language: string, persona: Dre
         case 'response.output_audio.delta':
           if (typeof event.delta === 'string') chunks.push(new Uint8Array(decode(event.delta)));
           break;
+        case 'response.output_audio_transcript.done':
+          if (typeof event.transcript === 'string') spoken += ` ${event.transcript}`;
+          break;
         case 'response.done':
-          stop(isRecord(event.response) && event.response.status === 'completed' && chunks.length ? undefined : 'Speech generation did not finish.');
+          stop(isRecord(event.response) && event.response.status === 'completed' && chunks.length && speechWords(message) === speechWords(spoken)
+            ? undefined
+            : 'Speech generation did not finish with the requested line.');
           break;
         case 'error':
           stop('Realtime speech service returned an error.');

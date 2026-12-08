@@ -75,7 +75,7 @@ export default function JournalScreen() {
               <Text style={styles.emptyDescription}>Answer a wake-up call to record a dream or check in for the morning.</Text>
               <Action
                 icon={Phone}
-                label="Simulate Wake-Up Call"
+                label="Test Incoming Call"
                 primary
                 onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })}
               />

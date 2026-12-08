@@ -24,8 +24,8 @@ function WakeNotifications() {
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
 
-  useEffect(() => listenForWakeCall((ringtone) => {
-    if (pathRef.current !== '/wake-call') router.push({ pathname: '/wake-call', params: ringtone ? { ringtone } : {} });
+  useEffect(() => listenForWakeCall((ringtone, alarmId) => {
+    if (pathRef.current !== '/wake-call') router.push({ pathname: '/wake-call', params: { ringtone, ...(alarmId && { alarmId }) } });
   }), [router]);
 
   return null;

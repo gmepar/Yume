@@ -1,9 +1,15 @@
-import { Asset } from 'expo-asset';
 import { useAudioPlayer } from 'expo-audio';
 import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, Play, Square } from '../../src/ui/icons';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { cancelWakeAlarm, isNativeAlarmAvailable, ringtonePresets, scheduleWakeAlarm, type RingtoneId } from '../../src/features/alarm/schedule';
+import { AppState, Platform, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  cancelWakeAlarm,
+  getAndroidWakeAlarmAccess,
+  openAndroidWakeAlarmSettings,
+  ringtonePresets,
+  scheduleWakeAlarm,
+  type RingtoneId,
+} from '../../src/features/alarm/schedule';
 import { useYumeStore } from '../../src/store/useYumeStore';
 import { colors, fonts } from '../../src/theme/tokens';
 import { Action, Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
@@ -46,9 +52,9 @@ export default function AlarmScreen() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [androidAccess, setAndroidAccess] = useState(getAndroidWakeAlarmAccess);
   const busy = useRef(false);
   const player = useAudioPlayer(null);
-  const webPreview = useRef<HTMLAudioElement | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -62,16 +68,20 @@ export default function AlarmScreen() {
 
   useEffect(() => () => {
     if (previewTimer.current) clearTimeout(previewTimer.current);
-    webPreview.current?.pause();
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setAndroidAccess(getAndroidWakeAlarmAccess());
+    });
+    return () => subscription.remove();
   }, []);
 
   function stopPreview() {
     if (previewTimer.current) clearTimeout(previewTimer.current);
     previewTimer.current = null;
-    if (Platform.OS === 'web') {
-      webPreview.current?.pause();
-      webPreview.current = null;
-    } else player.pause();
+    player.pause();
     setPlaying(undefined);
   }
 
@@ -81,20 +91,10 @@ export default function AlarmScreen() {
     if (wasPlaying) return;
     setPlaying(preset.id);
     previewTimer.current = setTimeout(stopPreview, 6500);
-    if (Platform.OS === 'web') {
-      const audio = new Audio(Asset.fromModule(preset.source).uri);
-      webPreview.current = audio;
-      audio.loop = true;
-      audio.volume = 0.65;
-      void audio.play().catch(() => {
-        if (webPreview.current === audio) stopPreview();
-      });
-    } else {
-      player.replace(preset.source);
-      player.loop = true;
-      player.volume = 0.65;
-      player.play();
-    }
+    player.replace(preset.source);
+    player.loop = true;
+    player.volume = 0.65;
+    player.play();
   }
 
   async function save() {
@@ -119,7 +119,7 @@ export default function AlarmScreen() {
       if (enabled) notificationIds = await scheduleWakeAlarm({ hour: wakeHour, minute: wakeMinute, weekdays, ringtone });
       await cancelWakeAlarm(savedAlarm.notificationIds);
       setAlarm({ enabled, hour: wakeHour, minute: wakeMinute, weekdays, ringtone, notificationIds });
-      setMessage(!enabled ? 'Alarm is off.' : isNativeAlarmAvailable ? 'Wake-up alarm saved.' : 'Saved in this browser for preview.');
+      setMessage(enabled ? 'Wake-up alarm saved.' : 'Alarm is off.');
     } catch (failure) {
       await cancelWakeAlarm(notificationIds).catch(() => {});
       setError(failure instanceof Error ? failure.message : 'Yume could not save the alarm. Try again.');
@@ -195,12 +195,13 @@ export default function AlarmScreen() {
               );
             })}
           </View>
-          {!isNativeAlarmAvailable && (
-            <View style={styles.notice}><CircleAlert size={17} color={colors.kintsugi} strokeWidth={1.5} /><Text style={styles.noticeText}>Scheduled wake-up calls are available on iOS and Android.</Text></View>
-          )}
-          {Platform.OS === 'android' && Number(Platform.Version) >= 31 && (
-            <Pressable accessibilityRole="link" onPress={() => void Linking.sendIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM').catch(() => Linking.openSettings())}
+          {Platform.OS === 'android' && Number(Platform.Version) >= 31 && !androidAccess?.exact && (
+            <Pressable accessibilityRole="link" onPress={() => void openAndroidWakeAlarmSettings('exact')}
               style={styles.notice}><CircleAlert size={17} color={colors.kintsugi} strokeWidth={1.5} /><Text style={[styles.noticeText, styles.noticeLink]}>Open Alarms & reminders settings for precise wake times.</Text></Pressable>
+          )}
+          {androidAccess?.fullScreen === false && (
+            <Pressable accessibilityRole="link" onPress={() => void openAndroidWakeAlarmSettings('fullScreen')}
+              style={styles.notice}><CircleAlert size={17} color={colors.kintsugi} strokeWidth={1.5} /><Text style={[styles.noticeText, styles.noticeLink]}>Allow full-screen alerts to see the call on the lock screen.</Text></Pressable>
           )}
         </Surface>
       </View>

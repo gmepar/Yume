@@ -11,13 +11,12 @@ import {
   Moon,
   Phone,
   PhoneOff,
-  Send,
   Sparkles,
   Volume2,
   VolumeX,
   type LucideIcon,
 } from '../src/ui/icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -30,11 +29,18 @@ import {
   Text,
   TextInput,
   useWindowDimensions,
+  Vibration,
   View,
 } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getRingtonePreset, isNativeAlarmAvailable, scheduleSnooze, SNOOZE_MINUTES } from '../src/features/alarm/schedule';
+import {
+  dismissWakeAlarmAlert,
+  getRingtonePreset,
+  releaseWakeAlarmWindow,
+  scheduleSnooze,
+  SNOOZE_MINUTES,
+} from '../src/features/alarm/schedule';
 import { MoonDial } from '../src/features/call/MoonDial';
 import { useIncomingRingtone } from '../src/features/call/useIncomingRingtone';
 import { useWakeConversation } from '../src/features/call/useWakeConversation';
@@ -57,7 +63,7 @@ type ButtonProps = {
 };
 
 function CallButton({ label, icon: Icon, onPress, kind = 'quiet', disabled = false }: ButtonProps) {
-  const tinted = kind === 'answer' || kind === 'end';
+  const tinted = kind === 'end';
   return (
     <Pressable
       accessibilityRole="button"
@@ -66,12 +72,24 @@ function CallButton({ label, icon: Icon, onPress, kind = 'quiet', disabled = fal
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        kind === 'answer' ? styles.answerButton : kind === 'end' ? styles.endButton : styles.quietButton,
+        kind === 'end' ? styles.endButton : styles.quietButton,
         (pressed || disabled) && styles.dimmed,
       ]}
     >
       <Icon size={20} strokeWidth={1.5} color={tinted ? '#F6F0E4' : colors.stone} />
       <Text style={[styles.buttonText, tinted && styles.tintedButtonText]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function RingButton({ label, icon: Icon, onPress, kind = 'quiet', disabled = false }: ButtonProps) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [styles.ringButton, (pressed || disabled) && styles.dimmed]}>
+      <View style={[styles.ringButtonCircle, kind === 'answer' ? styles.answerButton : styles.quietButton]}>
+        <Icon size={27} strokeWidth={1.6} color={colors.washi} />
+      </View>
+      <Text style={styles.ringButtonLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -93,19 +111,17 @@ function CallMeter({ level, muted, speaking }: { level: number; muted: boolean; 
 }
 
 export default function WakeCallScreen() {
-  const params = useLocalSearchParams<{ demo?: string; ringtone?: string }>();
+  const params = useLocalSearchParams<{ alarmId?: string; demo?: string; ringtone?: string }>();
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const persona = useYumeStore((state) => state.persona);
-  const locale = useYumeStore((state) => state.voiceLocale);
   const savedTone = useYumeStore((state) => state.alarm.ringtone);
-  const setVoiceLocale = useYumeStore((state) => state.setVoiceLocale);
   const addRecording = useYumeStore((state) => state.addRecording);
   const analyzeEntry = useYumeStore((state) => state.analyzeEntry);
   const addCheckIn = useYumeStore((state) => state.addCheckIn);
   const syncEntry = useYumeStore((state) => state.syncEntry);
-  const preview = params.demo === '1' || Platform.OS === 'web';
+  const preview = params.demo === '1';
   const personaLabel = persona === 'baku' ? 'Baku Spirit' : 'Zen Listener';
   const ringtone = getRingtonePreset(params.ringtone || savedTone);
   const [sound, setSound] = useState(true);
@@ -114,23 +130,31 @@ export default function WakeCallScreen() {
   const [snoozeError, setSnoozeError] = useState('');
   const [draft, setDraft] = useState('');
 
-  function openEntry(id: string) {
+  useEffect(() => {
+    dismissWakeAlarmAlert(params.alarmId);
+    return () => { void releaseWakeAlarmWindow(params.alarmId); };
+  }, [params.alarmId]);
+
+  async function openEntry(id: string) {
+    await releaseWakeAlarmWindow(params.alarmId);
     router.replace({ pathname: '/dream/[id]', params: { id } });
   }
 
+  async function goToRest() {
+    await releaseWakeAlarmWindow(params.alarmId);
+    router.replace('/');
+  }
+
   const call = useWakeConversation({
-    persona,
-    locale,
     preview,
-    onDetectedLanguage: setVoiceLocale,
     onRecording: (recording) => {
       const id = addRecording(recording);
-      openEntry(id);
+      void openEntry(id);
       void analyzeEntry(id);
     },
     onCheckIn: () => {
       const id = addCheckIn();
-      openEntry(id);
+      void openEntry(id);
       void syncEntry(id);
     },
   });
@@ -139,15 +163,43 @@ export default function WakeCallScreen() {
   const ringing = !active && !snoozed && !scheduling;
   const saving = call.phase === 'saving';
   const stopRingtone = useIncomingRingtone(ringtone.source, ringing && sound);
+  const endFromHardware = useRef(() => {});
+  endFromHardware.current = () => {
+    if (call.phase !== 'preparing') void call.end(draft);
+  };
 
   useEffect(() => {
-    if (!ringing || Platform.OS === 'web') return;
-    function pulse() {
-      if (AppState.currentState === 'active') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft).catch(() => undefined);
+    if (!ringing) return;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let repeat: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearInterval(interval);
+      clearTimeout(repeat);
+      if (Platform.OS === 'android') Vibration.cancel();
+    };
+    const pulse = () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft).catch(() => undefined);
+    };
+    function start() {
+      stop();
+      if (Platform.OS === 'android') {
+        Vibration.vibrate([0, 220, 140, 200, 1_650], true);
+      } else {
+        const beat = () => {
+          pulse();
+          repeat = setTimeout(pulse, 320);
+        };
+        beat();
+        interval = setInterval(beat, 2_300);
+      }
     }
-    pulse();
-    const timer = setInterval(pulse, 2800);
-    return () => clearInterval(timer);
+
+    if (AppState.currentState === 'active') start();
+    const subscription = AppState.addEventListener('change', (state) => state === 'active' ? start() : stop());
+    return () => {
+      subscription.remove();
+      stop();
+    };
   }, [ringing]);
 
   useEffect(() => {
@@ -159,15 +211,15 @@ export default function WakeCallScreen() {
   useEffect(() => {
     if (!active || Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (call.phase !== 'preparing') void call.end(draft);
+      endFromHardware.current();
       return true;
     });
     return () => subscription.remove();
-  }, [active, call, draft]);
+  }, [active]);
 
   function answer() {
     stopRingtone.current();
-    if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     void call.begin();
   }
 
@@ -177,7 +229,8 @@ export default function WakeCallScreen() {
     setSnoozeError('');
     stopRingtone.current();
     try {
-      if (!preview && isNativeAlarmAvailable) await scheduleSnooze(ringtone.id);
+      if (!preview) await scheduleSnooze(ringtone.id);
+      await releaseWakeAlarmWindow(params.alarmId);
       setSnoozed(true);
     } catch (error) {
       setSnoozeError(error instanceof Error ? error.message : 'Snooze is unavailable. You can still answer the call.');
@@ -186,31 +239,21 @@ export default function WakeCallScreen() {
     }
   }
 
-  function submitText() {
-    if (!draft.trim()) return;
-    void call.submitText(draft);
-    setDraft('');
-  }
-
   const speaking = call.phase === 'speaking';
   const listening = call.phase === 'listening';
-  const waiting = call.phase === 'preparing' || call.phase === 'processing' || saving;
+  const waiting = call.phase === 'preparing' || saving;
   const status = {
     idle: '',
     preparing: 'Connecting',
     speaking: 'Yume is speaking',
-    listening: call.capture === 'microphone'
-      ? (call.muted ? 'Microphone paused' : 'Listening')
-      : (call.muted ? 'Paused' : 'Your turn'),
-    processing: 'Preparing a reply',
-    ready: 'Ready to save',
+    listening: call.muted ? 'Microphone paused' : call.capture === 'microphone' ? 'Listening' : call.capture === 'sample' ? 'Ready to save' : 'Add a note',
     saving: 'Saving your dream',
   }[call.phase];
   const moonSize = active ? (height < 720 ? 113 : 148) : Math.min(width - 68, height < 660 ? 214 : 292);
 
   return (
     <SafeAreaView style={styles.background}>
-      {active && Platform.OS !== 'web' && <StayAwake />}
+      {active && <StayAwake />}
       <KeyboardAvoidingView style={styles.background} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
           <View style={styles.topBar}>
@@ -220,10 +263,10 @@ export default function WakeCallScreen() {
                 <Text style={styles.callIdentityText}>Yume · 夢</Text>
               </View>
             ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => router.replace('/')}
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to Rest" onPress={goToRest}
                 style={({ pressed }) => [styles.back, pressed && styles.dimmed]}>
                 <ArrowLeft size={18} strokeWidth={1.5} color={colors.stone} />
-                <Text style={styles.backText}>Home</Text>
+                <Text style={styles.backText}>Rest</Text>
               </Pressable>
             )}
             {ringing ? (
@@ -248,13 +291,13 @@ export default function WakeCallScreen() {
                   <Text accessibilityLiveRegion="polite" style={styles.callStatusText}>{status}</Text>
                 </View>
                 <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.caption}>
-                  {call.caption || 'Good morning.'}
+                  {call.caption || 'Connecting your call'}
                 </Text>
                 {call.capture === 'microphone' && <CallMeter level={call.level} muted={call.muted} speaking={speaking} />}
                 {!!call.notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{call.notice}</Text>}
               </View>
 
-              {listening && call.capture === 'text' && !call.muted && (
+              {listening && call.capture === 'text' && (
                 <View style={styles.textForm}>
                   <TextInput
                     multiline
@@ -267,31 +310,26 @@ export default function WakeCallScreen() {
                     style={styles.dreamInput}
                     selectionColor={colors.kintsugi}
                   />
-                  <Pressable accessibilityRole="button" accessibilityLabel="Share detail" disabled={!draft.trim()}
-                    accessibilityState={{ disabled: !draft.trim() }} onPress={submitText}
-                    style={({ pressed }) => [styles.sendButton, (!draft.trim() || pressed) && styles.dimmed]}>
-                    <Send size={18} strokeWidth={1.5} color={colors.washi} />
-                  </Pressable>
                 </View>
               )}
 
-              {preview && listening && !call.muted && (call.capture === 'sample' || call.turnCount === 0) && (
+              {preview && listening && !call.muted && call.capture !== 'sample' && !draft.trim() && (
                 <Pressable accessibilityRole="button" onPress={() => {
                   setDraft('');
                   void call.sample();
                 }} style={({ pressed }) => [styles.sampleButton, pressed && styles.dimmed]}>
                   <Sparkles size={15} strokeWidth={1.5} color={colors.kintsugi} />
-                  <Text style={styles.sampleText}>{call.turnCount ? 'Continue sample dream' : 'Use sample dream'}</Text>
+                  <Text style={styles.sampleText}>Use sample dream</Text>
                 </Pressable>
               )}
 
               <View style={styles.activeControls}>
                 <View style={styles.sideActions}>
-                  <CallButton label={call.muted ? 'Resume' : 'Mute / Need a second'} icon={call.muted ? Mic : MicOff}
-                    disabled={!listening} onPress={call.toggleMute} />
+                  <CallButton label={call.muted ? 'Resume' : 'Mute / Pause'} icon={call.muted ? Mic : MicOff}
+                    disabled={!listening || call.capture !== 'microphone'} onPress={() => void call.toggleMute()} />
                   <CallButton label="No dream today" icon={Check} disabled={saving} onPress={() => void call.checkIn()} />
                 </View>
-                <CallButton label="End Call & Analyze" icon={PhoneOff} kind="end"
+                <CallButton label="End Call & Save" icon={PhoneOff} kind="end"
                   disabled={saving || call.phase === 'preparing'} onPress={() => void call.end(draft)} />
               </View>
             </Animated.View>
@@ -312,16 +350,16 @@ export default function WakeCallScreen() {
                   <Text style={styles.toneLabel}>{ringtone.label}</Text>
                 </View>}
                 {!!snoozeError && <Text accessibilityLiveRegion="polite" style={styles.notice}>{snoozeError}</Text>}
-                <View style={styles.sideActions}>
+                <View style={styles.ringActions}>
                   {snoozed ? (
                     <>
-                      <CallButton label="Back to Home" icon={ArrowLeft} onPress={() => router.replace('/')} />
-                      {preview && <CallButton label="Resume call" icon={Phone} kind="answer" onPress={() => setSnoozed(false)} />}
+                      <RingButton label="Back to Rest" icon={ArrowLeft} onPress={goToRest} />
+                      {preview && <RingButton label="Resume call" icon={Phone} kind="answer" onPress={() => setSnoozed(false)} />}
                     </>
                   ) : (
                     <>
-                      <CallButton label="Snooze" icon={Clock3} disabled={scheduling} onPress={() => void snooze()} />
-                      <CallButton label="Answer" icon={Phone} kind="answer" disabled={scheduling} onPress={answer} />
+                      <RingButton label="Snooze" icon={Clock3} disabled={scheduling} onPress={() => void snooze()} />
+                      <RingButton label="Answer" icon={Phone} kind="answer" disabled={scheduling} onPress={answer} />
                     </>
                   )}
                 </View>
@@ -345,16 +383,20 @@ const styles = StyleSheet.create({
   callIdentity: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   callIdentityText: { fontFamily: fonts.serifBold, fontSize: 20, color: colors.washi },
   topDetail: { fontFamily: fonts.sans, color: colors.stone, fontSize: 12 },
-  incoming: { flex: 1, justifyContent: 'center', paddingTop: 19, paddingBottom: 8, gap: 46 },
+  incoming: { flex: 1, justifyContent: 'center', paddingTop: 19, paddingBottom: 8, gap: 43 },
   incomingHero: { alignItems: 'center' },
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginBottom: 12 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   eyebrow: { fontFamily: fonts.sansSemiBold, fontSize: 10, textTransform: 'uppercase', letterSpacing: 2, color: colors.kintsugi },
   caller: { fontFamily: fonts.serif, fontSize: 53, color: colors.washi, lineHeight: 69, textAlign: 'center', letterSpacing: -1, marginTop: 2 },
   persona: { fontFamily: fonts.sans, color: colors.stone, fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 6 },
-  incomingControls: { width: '100%', maxWidth: 420, alignSelf: 'center', gap: 16 },
+  incomingControls: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: 20 },
   toneRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   toneLabel: { fontFamily: fonts.sansMedium, color: colors.stone, fontSize: 11 },
+  ringActions: { flexDirection: 'row', justifyContent: 'center', gap: 66 },
+  ringButton: { alignItems: 'center', gap: 10, minWidth: 80 },
+  ringButtonCircle: { width: 72, height: 72, borderRadius: 36, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  ringButtonLabel: { fontFamily: fonts.sansSemiBold, color: colors.washi, fontSize: 14 },
   sideActions: { flexDirection: 'row', gap: 10 },
   button: { minHeight: 60, flexGrow: 1, flexBasis: 0, borderWidth: 1, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 12, gap: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   buttonText: { flexShrink: 1, textAlign: 'center', fontFamily: fonts.sansSemiBold, color: colors.washi, fontSize: 13, lineHeight: 18 },
@@ -374,7 +416,6 @@ const styles = StyleSheet.create({
   activeControls: { gap: 10, width: '100%', maxWidth: 456, alignSelf: 'center' },
   textForm: { width: '100%', maxWidth: 456, alignSelf: 'center', backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: 1, borderRadius: 11, padding: 8, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   dreamInput: { flex: 1, minHeight: 64, maxHeight: 140, padding: 8, textAlignVertical: 'top', color: colors.washi, fontFamily: fonts.sans, fontSize: 14, lineHeight: 21 },
-  sendButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink, borderRadius: 8, borderWidth: 1, borderColor: '#3D362D' },
   sampleButton: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 8 },
   sampleText: { fontFamily: fonts.sansMedium, color: colors.kintsugi, fontSize: 12 },
 });

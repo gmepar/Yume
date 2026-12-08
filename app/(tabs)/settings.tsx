@@ -1,4 +1,4 @@
-import { AudioLines, Check, Cloud, Languages, Moon, Sparkles } from '../../src/ui/icons';
+import { AudioLines, Check, Cloud, Moon, Sparkles } from '../../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { isDreamCloudEnabled, type DreamPersona } from '../../src/features/analysis';
 import { useYumeStore } from '../../src/store/useYumeStore';
@@ -6,23 +6,14 @@ import { colors, fonts } from '../../src/theme/tokens';
 import { Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
 
 const personas = [
-  { id: 'zen', name: 'Zen Listener', description: 'A calm presence with simple questions and room to pause.', Icon: Moon },
+  { id: 'zen', name: 'Zen Listener', description: 'A calm presence with room to pause.', Icon: Moon },
   { id: 'baku', name: 'Baku Spirit', description: 'A curious companion who listens for the unusual details.', Icon: Sparkles },
 ] satisfies Array<{ id: DreamPersona; name: string; description: string; Icon: typeof Moon }>;
-
-function displayLanguage(locale: string) {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(locale) || locale;
-  } catch {
-    return locale;
-  }
-}
 
 export default function SettingsScreen() {
   const { width } = useWindowDimensions();
   const persona = useYumeStore((state) => state.persona);
   const setPersona = useYumeStore((state) => state.setPersona);
-  const voiceLocale = useYumeStore((state) => state.voiceLocale);
 
   return (
     <Page>
@@ -46,10 +37,8 @@ export default function SettingsScreen() {
         </Surface>
         <View style={styles.details}>
           <Surface style={styles.panel}>
-            <View style={styles.heading}><Languages size={22} color={colors.kintsugi} strokeWidth={1.5} /><Text style={pageText.section}>Voice language</Text></View>
-            <Text style={pageText.body}>Yume follows the language you speak and writes your analysis in the same language.</Text>
-            <View style={styles.row}><Text style={pageText.label}>First greeting</Text><Text style={styles.value}>{displayLanguage(voiceLocale)}</Text></View>
-            <View style={styles.row}><Text style={pageText.label}>App interface</Text><Text style={styles.value}>English</Text></View>
+            <View style={styles.heading}><AudioLines size={22} color={colors.kintsugi} strokeWidth={1.5} /><Text style={pageText.section}>Voice</Text></View>
+            <Text style={pageText.body}>Yume speaks softly in English. After saying good morning, she leaves room for you to remember.</Text>
           </Surface>
           <Surface style={styles.panel}>
             <View style={styles.heading}><Cloud size={22} color={colors.kintsugi} strokeWidth={1.5} /><Text style={pageText.section}>Dream storage</Text></View>
@@ -75,7 +64,6 @@ const styles = StyleSheet.create({
   icon: { width: 37, height: 37, borderRadius: 8, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   radio: { width: 19, height: 19, borderRadius: 10, borderWidth: 1, borderColor: '#685E52', alignItems: 'center', justifyContent: 'center' },
   checked: { backgroundColor: '#783B31', borderColor: '#A65543' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 9, justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: colors.hairline, paddingTop: 9 },
   value: { fontFamily: fonts.sansMedium, fontSize: 12, color: '#D4B480' },
   pressed: { opacity: 0.7 },
 });

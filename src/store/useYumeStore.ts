@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
-import { getLocales } from 'expo-localization';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { RingtoneId } from '../features/alarm/schedule';
@@ -13,7 +12,6 @@ export type DreamEntry = {
   localDate: string;
   status: 'pending' | 'analyzing' | 'complete' | 'check-in' | 'error';
   transcript?: string;
-  language?: string;
   audioUri?: string;
   audioUris?: string[];
   analysis?: DreamAnalysis;
@@ -25,7 +23,7 @@ export type DreamEntry = {
   syncStatus?: 'pending' | 'synced' | 'error';
 };
 
-type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'language' | 'demo' | 'demoScenario'>;
+type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'demo' | 'demoScenario'>;
 
 export type WakeAlarm = {
   enabled: boolean;
@@ -39,11 +37,9 @@ export type WakeAlarm = {
 type YumeState = {
   hydrated: boolean;
   persona: DreamPersona;
-  voiceLocale: string;
   alarm: WakeAlarm;
   entries: DreamEntry[];
   setPersona: (persona: DreamPersona) => void;
-  setVoiceLocale: (locale: string) => void;
   setAlarm: (alarm: WakeAlarm) => void;
   addCheckIn: () => string;
   addRecording: (recording: Recording) => string;
@@ -92,14 +88,12 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
   return {
     hydrated: false,
     persona: 'zen',
-    voiceLocale: getLocales()[0]?.languageTag || 'en',
     alarm: { enabled: false, hour: 7, minute: 0, weekdays: [0, 1, 2, 3, 4, 5, 6], ringtone: 'furin', notificationIds: [] },
     entries: [],
     setPersona: (persona) => set({ persona }),
-    setVoiceLocale: (voiceLocale) => set({ voiceLocale }),
     setAlarm: (alarm) => set({ alarm }),
     addCheckIn: () => {
-      const existing = get().entries.find((entry) => entry.status === 'check-in' && entry.localDate === localDateKey());
+      const existing = get().entries.find((entry) => !entry.demo && entry.status === 'check-in' && entry.localDate === localDateKey());
       if (existing) return existing.id;
       return createEntry({ status: 'check-in', syncStatus: 'pending' });
     },
@@ -114,7 +108,6 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
       updateEntry(id, { status: 'analyzing', error: undefined });
       try {
         let transcript = entry.transcript?.trim();
-        let language = entry.language;
         if (!entry.demo && !isDreamCloudEnabled) {
           throw new Error('Saved on this device. Connect Yume to Supabase to transcribe and analyze this dream.');
         }
@@ -123,12 +116,11 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
           const turns = [];
           for (const uri of clips) turns.push(await transcribeDream(uri));
           transcript = turns.map((turn) => turn.transcript.trim()).filter(Boolean).join('\n\n');
-          language = turns.find((turn) => turn.transcript.trim())?.language ?? language;
         }
         if (!transcript) throw new Error('No speech was detected in this recording.');
-        updateEntry(id, { transcript, language });
-        const result = await analyzeDream({ transcript, language, generateArt: !entry.demo, demo: entry.demo, entryId: id });
-        updateEntry(id, { ...result, status: 'complete', language: result.analysis.detected_language });
+        updateEntry(id, { transcript });
+        const result = await analyzeDream({ transcript, generateArt: !entry.demo, demo: entry.demo, entryId: id });
+        updateEntry(id, { ...result, status: 'complete' });
       } catch (error) {
         updateEntry(id, { status: 'error', error: error instanceof Error ? error.message : 'Analysis is unavailable. You can try again.' });
       }
@@ -153,11 +145,17 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
 }, {
   name: 'yume-journal-v1',
   storage: createJSONStorage(() => AsyncStorage),
-  partialize: ({ alarm, entries, persona, voiceLocale }) => ({ alarm, entries, persona, voiceLocale }),
+  partialize: ({ alarm, entries, persona }) => ({ alarm, entries, persona }),
   onRehydrateStorage: () => () => {
     useYumeStore.setState((state) => ({
       hydrated: true,
-      entries: state.entries.map((entry) => entry.status === 'analyzing' ? { ...entry, status: 'pending' } : entry),
+      entries: state.entries.map((entry) => {
+        if (entry.demo && entry.analysis?.detected_language !== 'en') {
+          const bundled = exampleEntries.find((example) => example.id === entry.id);
+          if (bundled) return { ...bundled, createdAt: entry.createdAt, localDate: entry.localDate };
+        }
+        return entry.status === 'analyzing' ? { ...entry, status: 'pending' } : entry;
+      }),
     }));
   },
 }));

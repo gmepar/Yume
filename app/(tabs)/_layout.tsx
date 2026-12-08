@@ -7,7 +7,7 @@ import { Brand } from '../../src/ui/Brand';
 import { colors, fonts } from '../../src/theme/tokens';
 
 const tabs = [
-  { href: '/', label: 'Home', Icon: House },
+  { href: '/', label: 'Rest', Icon: House },
   { href: '/journal', label: 'Journal', Icon: BookOpen },
   { href: '/alarm', label: 'Alarm', Icon: AlarmClock },
   { href: '/settings', label: 'Settings', Icon: Settings },
@@ -42,7 +42,7 @@ export default function TabLayout() {
       <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
         <View style={styles.header}>
           <View style={[styles.headerContent, !wide && styles.headerMobile]}>
-            <Pressable accessibilityRole="link" accessibilityLabel="Yume home" onPress={() => router.navigate('/')}>
+            <Pressable accessibilityRole="link" accessibilityLabel="Yume Rest" onPress={() => router.navigate('/')}>
               <Brand />
             </Pressable>
             {wide && navigation}
