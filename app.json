@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Yume",
+    "slug": "yume",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "yume",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#141311",
+    "newArchEnabled": true,
+    "icon": "./assets/app-icon.png",
+    "ios": {
+      "bundleIdentifier": "com.gmepar.yume",
+      "supportsTablet": true,
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.gmepar.yume",
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#1D1B18" }
+    },
+    "web": { "bundler": "metro", "output": "single", "favicon": "./assets/favicon.png" },
+    "plugins": [
+      "expo-router",
+      ["expo-audio", { "microphonePermission": "Allow Yume to record your dream during a wake-up call." }],
+      ["expo-notifications", {
+        "color": "#C4513D",
+        "sounds": [
+          "./src/features/alarm/assets/furin_wind_chime.wav",
+          "./src/features/alarm/assets/temple_bell.wav",
+          "./src/features/alarm/assets/morning_rain.wav",
+          "./src/features/alarm/assets/koto_strings.wav",
+          "./src/features/alarm/assets/bamboo_water.wav"
+        ]
+      }],
+      ["expo-splash-screen", { "backgroundColor": "#141311", "image": "./assets/splash-icon.png", "imageWidth": 96 }]
+    ]
+  }
+}

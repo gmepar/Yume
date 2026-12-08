@@ -1,0 +1,10 @@
+project_id = "yume"
+
+[auth]
+enabled = true
+enable_anonymous_sign_ins = true
+
+[functions.dream-voice]
+# The function verifies the caller's user access token with Supabase Auth.
+# This supports both legacy JWTs and asymmetric project signing keys.
+verify_jwt = false

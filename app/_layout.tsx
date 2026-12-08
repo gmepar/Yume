@@ -1,0 +1,70 @@
+import 'react-native-gesture-handler';
+import '../global.css';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
+import { ShipporiMincho_400Regular, ShipporiMincho_600SemiBold } from '@expo-google-fonts/shippori-mincho';
+import { useFonts } from 'expo-font';
+import { Stack, usePathname, useRouter } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useRef } from 'react';
+import { AppState, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { listenForWakeCall } from '../src/features/alarm/schedule';
+import { useYumeStore } from '../src/store/useYumeStore';
+import { colors } from '../src/theme/tokens';
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function WakeNotifications() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const pathRef = useRef(pathname);
+  pathRef.current = pathname;
+
+  useEffect(() => listenForWakeCall((ringtone) => {
+    if (pathRef.current !== '/wake-call') router.push({ pathname: '/wake-call', params: ringtone ? { ringtone } : {} });
+  }), [router]);
+
+  return null;
+}
+
+function JournalSync() {
+  const hydrated = useYumeStore((state) => state.hydrated);
+  useEffect(() => {
+    if (!hydrated) return;
+    const retry = () => {
+      const { entries, syncEntry } = useYumeStore.getState();
+      for (const entry of entries) {
+        if (entry.syncStatus === 'pending' || entry.syncStatus === 'error') void syncEntry(entry.id);
+      }
+    };
+    retry();
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') retry(); });
+    return () => subscription.remove();
+  }, [hydrated]);
+  return null;
+}
+
+export default function RootLayout() {
+  const [loaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, ShipporiMincho_400Regular, ShipporiMincho_600SemiBold });
+  useEffect(() => {
+    if (loaded || fontError) void SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, fontError]);
+
+  if (!loaded && !fontError) return null;
+
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <StatusBar style="light" />
+      <Stack screenOptions={{ headerShown: false, contentStyle: styles.root, animation: 'fade' }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="wake-call" options={{ title: 'Wake-up call', gestureEnabled: false }} />
+        <Stack.Screen name="dream/[id]" options={{ title: 'Dream entry' }} />
+      </Stack>
+      <WakeNotifications />
+      <JournalSync />
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: colors.sumi } });
