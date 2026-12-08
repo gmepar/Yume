@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
-import { AlarmClock, ArrowRight, BookOpen, Check, ChevronRight, Flame, Headphones, MoonStar, Phone } from 'lucide-react-native';
-import { useMemo } from 'react';
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AlarmClock, ArrowRight, BookOpen, Check, ChevronRight, Flame, Headphones, MoonStar, Phone } from '../../src/ui/icons';
+import { useEffect, useMemo, useState } from 'react';
+import { AppState, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ringtonePresets } from '../../src/features/alarm/schedule';
 import { currentStreak, dateWithOffset, localDateKey, trackedDates, useYumeStore, type WakeAlarm } from '../../src/store/useYumeStore';
 import { colors, fonts } from '../../src/theme/tokens';
@@ -32,7 +32,16 @@ export default function HomeScreen() {
   const persona = useYumeStore((state) => state.persona);
   const entries = useYumeStore((state) => state.entries);
   const days = useMemo(() => trackedDates(entries), [entries]);
-  const now = new Date();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setNow(new Date());
+    const timer = setInterval(refresh, 30_000);
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') refresh(); });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, []);
   const streak = currentStreak(days, now);
   const recent = entries.find((entry) => !entry.demo) ?? entries[0];
   const time = `${String(alarm.hour).padStart(2, '0')}:${String(alarm.minute).padStart(2, '0')}`;

@@ -1,5 +1,5 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Pause, Play } from '../../ui/icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../theme/tokens';

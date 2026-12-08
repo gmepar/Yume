@@ -21,6 +21,7 @@ function playVoiceFile(uri: string, signal: AbortSignal): Promise<boolean> {
       return;
     }
 
+    let settled = false;
     const player = createAudioPlayer(uri, { updateInterval: 100, keepAudioSessionActive: true });
     const subscription = player.addListener('playbackStatusUpdate', (status) => {
       if (status.didJustFinish) finish(true);
@@ -30,6 +31,8 @@ function playVoiceFile(uri: string, signal: AbortSignal): Promise<boolean> {
       finish(false);
     }
     function finish(played: boolean) {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
       signal.removeEventListener('abort', abort);
       subscription.remove();

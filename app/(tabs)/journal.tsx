@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
-import { AudioLines, ChevronRight, Clock3, Moon, NotebookPen, Phone } from 'lucide-react-native';
+import { AudioLines, ChevronRight, Clock3, Moon, NotebookPen, Phone } from '../../src/ui/icons';
 import { useMemo } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { exampleArtwork } from '../../src/features/journal/examples';
+import { moonlitRiverArtwork } from '../../src/features/journal/examples';
 import { entryStatusLabel, formatEntryDate, getDreamTitle, groupEntriesByMonth } from '../../src/features/journal/presentation';
 import { useDreamArtwork } from '../../src/features/journal/useDreamArtwork';
 import { type DreamEntry, useYumeStore } from '../../src/store/useYumeStore';
@@ -66,12 +66,9 @@ export default function JournalScreen() {
           </View>
         ) : !months.length ? (
           <View style={[styles.empty, wide && styles.emptyWide]}>
-            <Image
-              source={exampleArtwork['sample-moonlit-river']}
-              resizeMode="cover"
-              accessible={false}
-              style={[styles.emptyArtwork, wide && styles.emptyArtworkWide]}
-            />
+            <View style={[styles.emptyIllustration, wide && styles.emptyIllustrationWide]}>
+              <Image source={moonlitRiverArtwork} resizeMode="cover" accessible={false} style={styles.emptyArtwork} />
+            </View>
             <View style={[styles.emptyBody, wide && styles.emptyBodyWide]}>
               <NotebookPen color={colors.kintsugi} size={23} strokeWidth={1.5} />
               <Text accessibilityRole="header" style={styles.emptyTitle}>No entries yet</Text>
@@ -80,7 +77,7 @@ export default function JournalScreen() {
                 icon={Phone}
                 label="Simulate Wake-Up Call"
                 primary
-                onPress={() => router.push('/wake-call')}
+                onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })}
               />
               <Pressable
                 accessibilityRole="button"
@@ -125,10 +122,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   emptyWide: { flexDirection: 'row' },
-  emptyArtwork: { width: '100%', height: 152, opacity: 0.78 },
-  emptyArtworkWide: { width: '44%', height: '100%', position: 'absolute' },
+  emptyIllustration: { width: '100%', height: 152, overflow: 'hidden' },
+  emptyIllustrationWide: { width: '44%', height: 'auto', alignSelf: 'stretch' },
+  emptyArtwork: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%', opacity: 0.78 },
   emptyBody: { padding: 22, alignItems: 'flex-start', gap: 10 },
-  emptyBodyWide: { marginLeft: '44%', width: '56%', padding: 30 },
+  emptyBodyWide: { width: '56%', padding: 30 },
   emptyTitle: { color: colors.washi, fontFamily: fonts.serif, fontSize: 26, lineHeight: 34 },
   emptyDescription: { color: colors.stone, fontFamily: fonts.sans, fontSize: 14, lineHeight: 23, marginBottom: 8 },
   secondary: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 2 },

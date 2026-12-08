@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "export": "expo export"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo-google-fonts/shippori-mincho": "^0.4.1",
@@ -37,6 +39,7 @@
     "expo-speech": "~14.0.8",
     "expo-splash-screen": "~31.0.13",
     "expo-status-bar": "~3.0.9",
+    "expo-system-ui": "~6.0.9",
     "lucide-react-native": "^1.89.0",
     "nativewind": "^4.2.7",
     "react": "19.1.0",
@@ -54,6 +57,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
+    "babel-preset-expo": "~54.0.12",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.9.2"
   }

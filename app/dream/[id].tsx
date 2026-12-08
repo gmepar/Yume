@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, AudioLines, Brain, Clock3, Moon, RefreshCw, Sparkles } from 'lucide-react-native';
+import { ArrowLeft, AudioLines, Brain, Clock3, Moon, RefreshCw, Sparkles } from '../../src/ui/icons';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { DreamAnalysis } from '../../src/features/analysis';

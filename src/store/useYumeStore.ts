@@ -20,11 +20,12 @@ export type DreamEntry = {
   artUrl?: string;
   artPath?: string;
   demo?: boolean;
+  demoScenario?: 'lantern';
   error?: string;
   syncStatus?: 'pending' | 'synced' | 'error';
 };
 
-type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'language' | 'demo'>;
+type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'language' | 'demo' | 'demoScenario'>;
 
 export type WakeAlarm = {
   enabled: boolean;

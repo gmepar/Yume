@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX,
   type LucideIcon,
-} from 'lucide-react-native';
+} from '../src/ui/icons';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -202,7 +202,7 @@ export default function WakeCallScreen() {
     listening: call.capture === 'microphone'
       ? (call.muted ? 'Microphone paused' : 'Listening')
       : (call.muted ? 'Paused' : 'Your turn'),
-    processing: 'A moment to listen',
+    processing: 'Preparing a reply',
     ready: 'Ready to save',
     saving: 'Saving your dream',
   }[call.phase];
@@ -254,7 +254,7 @@ export default function WakeCallScreen() {
                 {!!call.notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{call.notice}</Text>}
               </View>
 
-              {listening && call.capture !== 'microphone' && !call.muted && (
+              {listening && call.capture === 'text' && !call.muted && (
                 <View style={styles.textForm}>
                   <TextInput
                     multiline
@@ -275,7 +275,7 @@ export default function WakeCallScreen() {
                 </View>
               )}
 
-              {preview && listening && !call.muted && (call.capture !== 'microphone' || call.turnCount === 0) && (
+              {preview && listening && !call.muted && (call.capture === 'sample' || call.turnCount === 0) && (
                 <Pressable accessibilityRole="button" onPress={() => {
                   setDraft('');
                   void call.sample();

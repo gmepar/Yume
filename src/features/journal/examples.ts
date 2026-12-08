@@ -16,8 +16,10 @@ function sampleDate(daysAgo: number): Pick<DreamEntry, 'createdAt' | 'localDate'
 
 const woodcutStyle = 'Minimalist Japanese Ukiyo-e woodblock print and Sumi-e ink wash on dark twilight parchment, muted indigo, warm cream, and a subtle vermilion accent, serene surreal composition, strictly no text.';
 
+export const moonlitRiverArtwork: ImageSourcePropType = require('./assets/moonlit-river.jpg');
+
 export const exampleArtwork: Partial<Record<string, ImageSourcePropType>> = {
-  'sample-moonlit-river': require('./assets/moonlit-river.jpg'),
+  'sample-moonlit-river': moonlitRiverArtwork,
 };
 
 export const exampleEntries: DreamEntry[] = [

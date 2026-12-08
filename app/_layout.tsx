@@ -1,7 +1,10 @@
 import 'react-native-gesture-handler';
 import '../global.css';
-import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
-import { ShipporiMincho_400Regular, ShipporiMincho_600SemiBold } from '@expo-google-fonts/shippori-mincho';
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { ShipporiMincho_400Regular } from '@expo-google-fonts/shippori-mincho/400Regular';
+import { ShipporiMincho_600SemiBold } from '@expo-google-fonts/shippori-mincho/600SemiBold';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';

@@ -1,4 +1,4 @@
-import { AudioLines, Check, Cloud, Languages, Moon, Sparkles } from 'lucide-react-native';
+import { AudioLines, Check, Cloud, Languages, Moon, Sparkles } from '../../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { isDreamCloudEnabled, type DreamPersona } from '../../src/features/analysis';
 import { useYumeStore } from '../../src/store/useYumeStore';

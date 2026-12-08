@@ -11,18 +11,17 @@ export function useIncomingRingtone(source: number, enabled: boolean) {
     // Use the browser's playback promise to handle autoplay blocking gracefully.
     const webPlayer = Platform.OS === 'web' ? new Audio(Asset.fromModule(source).uri) : undefined;
     const nativePlayer = Platform.OS === 'web' ? undefined : createAudioPlayer(source);
-    const player = webPlayer ?? nativePlayer;
-    if (!player) return;
-    const track = player;
+    const track = webPlayer ?? nativePlayer;
+    if (!track) return;
     let stopped = false;
     let fade: ReturnType<typeof setInterval> | undefined;
 
-    function pause() {
+    const pause = () => {
       clearInterval(fade);
       track.pause();
-    }
+    };
 
-    function play() {
+    const play = () => {
       if (stopped || AppState.currentState === 'background') return;
       clearInterval(fade);
       track.loop = true;
@@ -35,7 +34,7 @@ export function useIncomingRingtone(source: number, enabled: boolean) {
         track.volume = Math.min(0.58, 0.06 + elapsed / 8_500);
         if (elapsed >= 4_500) clearInterval(fade);
       }, 120);
-    }
+    };
 
     stopCurrentTrack.current = pause;
     if (webPlayer) {

@@ -1,5 +1,6 @@
+import { Asset } from 'expo-asset';
 import { useAudioPlayer } from 'expo-audio';
-import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, Play, Square } from 'lucide-react-native';
+import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, Play, Square } from '../../src/ui/icons';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { cancelWakeAlarm, isNativeAlarmAvailable, ringtonePresets, scheduleWakeAlarm, type RingtoneId } from '../../src/features/alarm/schedule';
@@ -47,6 +48,7 @@ export default function AlarmScreen() {
   const [error, setError] = useState('');
   const busy = useRef(false);
   const player = useAudioPlayer(null);
+  const webPreview = useRef<HTMLAudioElement | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -58,12 +60,18 @@ export default function AlarmScreen() {
     setRingtone(savedAlarm.ringtone);
   }, [hydrated, savedAlarm]);
 
-  useEffect(() => () => { if (previewTimer.current) clearTimeout(previewTimer.current); }, []);
+  useEffect(() => () => {
+    if (previewTimer.current) clearTimeout(previewTimer.current);
+    webPreview.current?.pause();
+  }, []);
 
   function stopPreview() {
     if (previewTimer.current) clearTimeout(previewTimer.current);
     previewTimer.current = null;
-    player.pause();
+    if (Platform.OS === 'web') {
+      webPreview.current?.pause();
+      webPreview.current = null;
+    } else player.pause();
     setPlaying(undefined);
   }
 
@@ -71,12 +79,22 @@ export default function AlarmScreen() {
     const wasPlaying = playing === preset.id;
     stopPreview();
     if (wasPlaying) return;
-    player.replace(preset.source);
-    player.loop = true;
-    player.volume = 0.65;
-    player.play();
     setPlaying(preset.id);
     previewTimer.current = setTimeout(stopPreview, 6500);
+    if (Platform.OS === 'web') {
+      const audio = new Audio(Asset.fromModule(preset.source).uri);
+      webPreview.current = audio;
+      audio.loop = true;
+      audio.volume = 0.65;
+      void audio.play().catch(() => {
+        if (webPreview.current === audio) stopPreview();
+      });
+    } else {
+      player.replace(preset.source);
+      player.loop = true;
+      player.volume = 0.65;
+      player.play();
+    }
   }
 
   async function save() {
