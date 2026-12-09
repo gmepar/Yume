@@ -7,7 +7,8 @@ import { arrangeRealm } from '../../src/features/realm/layout';
 import { RealmCanvas } from '../../src/features/realm/RealmCanvas';
 import { RealmPreview } from '../../src/features/realm/RealmPreview';
 import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts } from '../../src/theme/tokens';
+import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { Action } from '../../src/ui/primitives';
 
 type Filter = DreamBiome | 'All';
 
@@ -22,8 +23,8 @@ export default function RealmScreen() {
   const regionsVisited = groups.filter(({ pins }) => pins.length > 0).length;
   const dreamCount = groups.reduce((total, { pins }) => total + pins.length, 0);
   const filters = [
-    { label: 'All', count: dreamCount, tint: colors.kintsugi },
-    ...groups.map(({ region, pins }) => ({ label: region.biome, count: pins.length, tint: region.ink })),
+    { label: 'All', count: dreamCount },
+    ...groups.map(({ region, pins }) => ({ label: region.biome, count: pins.length })),
   ] as const;
   const selectedEntry = entries.find((entry) => entry.id === selectedId);
   const visibleDreams = filters.find(({ label }) => label === filter)?.count ?? 0;
@@ -51,35 +52,31 @@ export default function RealmScreen() {
           <Text accessibilityRole="header" style={styles.title}>Realm</Text>
           <Text style={styles.summary}>{dreamCount} {dreamCount === 1 ? 'dream' : 'dreams'} · {regionsVisited} {regionsVisited === 1 ? 'region' : 'regions'} explored</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityHint="Shows all regions and fits the map to the screen."
-          onPress={centerScroll} style={({ pressed }) => [styles.reset, pressed && styles.resetPressed]}>
-          <Crosshair color={colors.kintsugi} size={16} strokeWidth={1.5} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Center Scroll" accessibilityHint="Shows all regions and fits the map to the screen."
+          onPress={centerScroll} style={({ pressed }) => [styles.reset, pressed && styles.pressed]}>
+          <Crosshair color={colors.stone} size={16} strokeWidth={1.5} />
           <Text style={styles.resetLabel}>Center Scroll</Text>
         </Pressable>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filters}
-        contentContainerStyle={styles.filterList} accessibilityLabel="Filter Realm by biome">
-        {filters.map(({ label, count, tint }) => {
-          const selected = filter === label;
-          return (
-            <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }}
-              accessibilityLabel={`${label}, ${count} ${count === 1 ? 'dream' : 'dreams'}`}
-              onPress={() => setFilter(label)} style={({ pressed }) => [styles.filter, selected && styles.filterSelected, pressed && styles.filterPressed]}>
-              <View style={[styles.filterDot, { backgroundColor: tint }, !selected && count === 0 && styles.filterDotMuted]} />
-              <Text style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <RealmCanvas groups={groups} filter={filter} resetSignal={resetSignal} caption={caption} onSelect={setSelectedId}
+        filterBar={(
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterList} accessibilityLabel="Filter Realm by biome">
+            {filters.map(({ label, count }) => {
+              const selected = filter === label;
+              return (
+                <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }}
+                  accessibilityLabel={`${label}, ${count} ${count === 1 ? 'dream' : 'dreams'}`}
+                  onPress={() => setFilter(label)} style={({ pressed }) => [styles.filter, selected && styles.filterSelected, pressed && styles.pressed]}>
+                  <Text maxFontSizeMultiplier={2} style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+      />
 
-      <RealmCanvas groups={groups} filter={filter} resetSignal={resetSignal} caption={caption} onSelect={setSelectedId} />
-
-      {dreamCount === 0 && (
-        <Pressable accessibilityRole="button" onPress={loadExamples} style={({ pressed }) => [styles.samples, pressed && styles.filterPressed]}>
-          <Text style={styles.samplesLabel}>Load sample dreams</Text>
-        </Pressable>
-      )}
+      {dreamCount === 0 && <Action label="Load sample dreams" onPress={loadExamples} style={styles.samples} />}
 
       {selectedEntry && <RealmPreview entry={selectedEntry} onClose={closePreview} onOpen={openDream} />}
     </View>
@@ -87,24 +84,19 @@ export default function RealmScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 17, paddingBottom: 12, backgroundColor: colors.sumi },
-  heading: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, paddingHorizontal: 3, paddingBottom: 12 },
-  headingCopy: { flexShrink: 1 },
-  kicker: { color: colors.kintsugi, fontFamily: fonts.sansSemiBold, fontSize: 10, lineHeight: 15, letterSpacing: 1.65, textTransform: 'uppercase' },
-  title: { color: colors.washi, fontFamily: fonts.serif, fontSize: 43, lineHeight: 52, letterSpacing: -1.1 },
-  summary: { color: colors.stone, fontFamily: fonts.sans, fontSize: 12, lineHeight: 18 },
-  reset: { minHeight: 44, borderRadius: 8, borderWidth: 1, borderColor: '#4A3D2E', backgroundColor: '#211D18', paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  resetPressed: { backgroundColor: '#31271D' },
-  resetLabel: { color: colors.washi, fontFamily: fonts.sansMedium, fontSize: 11, lineHeight: 16 },
-  filters: { flexGrow: 0, flexShrink: 0, marginBottom: 10 },
-  filterList: { gap: 7, alignItems: 'center' },
-  filter: { gap: 6, minHeight: 42, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', borderRadius: 8, borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.charcoal },
-  filterSelected: { backgroundColor: '#30271C', borderColor: '#725738' },
-  filterPressed: { opacity: 0.72 },
-  filterDot: { width: 5, height: 5, borderRadius: 3 },
-  filterDotMuted: { opacity: 0.5 },
-  filterLabel: { fontFamily: fonts.sansMedium, fontSize: 11, lineHeight: 15, color: colors.stone },
+  page: { flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing.section, paddingBottom: spacing.md, backgroundColor: colors.sumi },
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.cardGap, marginBottom: spacing.section },
+  headingCopy: { flexShrink: 1, gap: spacing.xs },
+  kicker: typography.label,
+  title: typography.screenTitle,
+  summary: typography.meta,
+  reset: { minHeight: sizes.iconButton, maxWidth: '46%', paddingHorizontal: spacing.cardGap, gap: spacing.sm, flexDirection: 'row', borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, backgroundColor: colors.charcoal, alignItems: 'center', justifyContent: 'center' },
+  resetLabel: { ...typography.meta, color: colors.washi, flexShrink: 1 },
+  pressed: { opacity: opacity.pressed },
+  filterList: { gap: spacing.sm, alignItems: 'center', paddingHorizontal: spacing.cardGap },
+  filter: { height: sizes.iconButton, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, backgroundColor: colors.frost },
+  filterSelected: { backgroundColor: colors.ink },
+  filterLabel: { ...typography.meta, fontFamily: fonts.sansSemiBold },
   filterLabelSelected: { color: colors.washi },
-  samples: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  samplesLabel: { color: '#E2AC73', fontFamily: fonts.sansSemiBold, fontSize: 12 },
+  samples: { marginTop: spacing.cardGap },
 });

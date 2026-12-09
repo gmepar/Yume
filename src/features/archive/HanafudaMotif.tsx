@@ -3,10 +3,10 @@ import { colors } from '../../theme/tokens';
 import type { SymbolId } from './symbolDeck';
 
 const ink = {
-  sky: '#26231F', wash: '#312B25', deep: '#211E1B', leaf: '#464037', paper: '#595047', crest: '#4B3F37',
+  sky: colors.ink, wash: '#252932', deep: colors.charcoal, leaf: '#353A43', paper: colors.muted, crest: '#3B383E',
 };
 
-type Palette = typeof ink;
+type Palette = Record<keyof typeof ink, string>;
 
 const palettes: Record<SymbolId, Palette> = {
   water: { sky: '#223239', wash: '#40535A', deep: '#263C47', leaf: '#526A72', paper: '#C2C4B0', crest: '#A85446' },
@@ -149,7 +149,7 @@ export function HanafudaMotif({ id, locked }: { id: SymbolId; locked: boolean })
 export function KintsugiCracks() {
   return (
     <Svg width="100%" height="100%" viewBox="0 0 160 300" preserveAspectRatio="none" accessible={false}>
-      <Path d="M139 0L138 11L145 19L142 27L151 37L160 39M145 19L157 21L160 18M12 300L15 288L9 280L17 270L13 262L0 258M15 288L27 285L29 277" fill="none" stroke={colors.kintsugi} strokeWidth={1.15} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M139 0L138 11L145 19L142 27L151 37L160 39M145 19L157 21L160 18M12 300L15 288L9 280L17 270L13 262L0 258M15 288L27 285L29 277" fill="none" stroke={colors.kintsugi} strokeWidth={1} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }

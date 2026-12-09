@@ -5,6 +5,7 @@ node_modules/
 !.env.example
 /android/
 /ios/
+/modules/yume-wake-alarm/android/build/
 /dist/
 coverage/
 *.tsbuildinfo

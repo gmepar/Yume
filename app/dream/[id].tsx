@@ -6,33 +6,81 @@ import {
   ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DreamCover } from '../../src/components/DreamCover';
 import { ShareDreamModal } from '../../src/components/ShareDreamModal';
 import { isLatinText, type DreamAnalysis } from '../../src/features/analysis';
 import { entryStatusLabel, formatEntryDate, getDreamTitle } from '../../src/features/journal/presentation';
 import { RecordingPlayer } from '../../src/features/journal/RecordingPlayer';
 import { reflectionMaxLength, reflectionXpPerEntry, type DreamEntry, useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts } from '../../src/theme/tokens';
-import { ArrowLeft, AudioLines, Brain, Check, Clock3, Moon, NotebookPen, RefreshCw, Sparkles } from '../../src/ui/icons';
+import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { ArrowLeft, Check, Clock3, Moon, RefreshCw } from '../../src/ui/icons';
+import { Action } from '../../src/ui/primitives';
 
 const tabs = [
-  { id: 'psychology', label: 'Psychology', Icon: Brain },
-  { id: 'folklore', label: 'Folklore', Icon: Sparkles },
-  { id: 'dialogue', label: 'Dialogue & Audio', Icon: AudioLines },
+  { id: 'overview', label: 'Overview' },
+  { id: 'psychology', label: 'Psychology' },
+  { id: 'folklore', label: 'Folklore' },
+  { id: 'audio', label: 'Audio' },
 ] as const;
 
 type DreamTab = (typeof tabs)[number]['id'];
 
-function DreamSummary({ analysis }: { analysis: DreamAnalysis }) {
+function Overview({ analysis }: { analysis: DreamAnalysis }) {
   return (
     <View style={styles.summary}>
+      <Text accessibilityRole="header" style={styles.noteHeading}>Dream summary</Text>
       <Text style={styles.summaryText}>{analysis.summary}</Text>
-      <View style={styles.chips}>
-        <Text style={styles.chip}>Mood {analysis.mood_score}/10</Text>
-        <Text style={styles.chip}>{analysis.map_biome}</Text>
-        {analysis.emotions.map((emotion, index) => <Text key={`${emotion}:${index}`} style={styles.chip}>{emotion}</Text>)}
+      <View style={styles.overviewNotes}>
+        <View style={styles.note}>
+          <Text style={styles.noteHeading}>Mood</Text>
+          <Text style={styles.stat}>{analysis.mood_score} / 10</Text>
+        </View>
+        {analysis.emotions.length > 0 && (
+          <View style={styles.note}>
+            <Text style={styles.noteHeading}>Emotions</Text>
+            <Text style={styles.bodyText}>{analysis.emotions.join(' · ')}</Text>
+          </View>
+        )}
+        {analysis.symbols.length > 0 && (
+          <View style={styles.note}>
+            <Text style={styles.noteHeading}>Dream symbols</Text>
+            <Text style={styles.bodyText}>{analysis.symbols.map((symbol) => symbol.replace(/[-_]/g, ' ')).join(' · ')}</Text>
+          </View>
+        )}
       </View>
+    </View>
+  );
+}
+
+function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: DreamTab) => void }) {
+  const { width, fontScale } = useWindowDimensions();
+  const scrollable = width < 360 || fontScale > 1.1;
+  const controls = tabs.map(({ id, label }) => {
+    const selected = id === tab;
+    return (
+      <Pressable
+        key={id}
+        accessibilityRole="tab"
+        accessibilityState={{ selected }}
+        onPress={() => onChange(id)}
+        style={({ pressed }) => [styles.tab, scrollable ? styles.scrollingTab : styles.balancedTab, pressed && styles.pressed]}
+      >
+        <Text style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
+        {selected && <View style={styles.selectedTab} />}
+      </Pressable>
+    );
+  });
+
+  return (
+    <View style={styles.tabRule}>
+      {scrollable ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollingTabs}>
+          <View accessibilityRole="tablist" style={styles.tabs}>{controls}</View>
+        </ScrollView>
+      ) : (
+        <View accessibilityRole="tablist" style={styles.tabs}>{controls}</View>
+      )}
     </View>
   );
 }
@@ -65,21 +113,18 @@ function Psychology({ entry, analysis, draft, onChange }: {
   }
 
   return (
-    <View style={styles.section}>
-      <View style={[styles.panel, styles.psychology]}>
+    <View style={styles.reading}>
+      <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>{analysis.core_theme}</Text>
         <Text style={styles.bodyText}>{analysis.interpretation}</Text>
       </View>
 
       <View style={styles.panel}>
         <View style={styles.reflectionHeader}>
-          <View style={styles.panelHeading}>
-            <NotebookPen color={colors.kintsugi} size={18} strokeWidth={1.5} />
-            <Text accessibilityRole="header" style={styles.panelLabel}>Reflection prompt</Text>
-          </View>
+          <Text accessibilityRole="header" style={styles.noteHeading}>Reflection prompt</Text>
           {entry.reflection && (
             <View style={styles.reflectedSeal}>
-              <Check color="#F0A294" size={12} strokeWidth={1.6} />
+              <Check color={colors.shuSoft} size={12} strokeWidth={1.6} />
               <Text style={styles.omenText}>Reflected</Text>
             </View>
           )}
@@ -93,19 +138,16 @@ function Psychology({ entry, analysis, draft, onChange }: {
           onChangeText={(value) => { onChange(value); setError(undefined); setSaved(undefined); }}
           placeholder="Write a private reflection…"
           placeholderTextColor={colors.stone}
-          selectionColor={colors.kintsugi}
+          selectionColor={colors.shuSoft}
           style={styles.reflectionInput}
         />
         <View style={styles.reflectionActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canSave }}
+          <Action
             disabled={!canSave}
             onPress={save}
-            style={({ pressed }) => [styles.action, styles.saveAction, !canSave && styles.disabled, pressed && styles.pressed]}
-          >
-            <Text style={styles.actionLabel}>{entry.reflection ? 'Save changes' : 'Save reflection'}</Text>
-          </Pressable>
+            label={entry.reflection ? 'Save changes' : 'Save reflection'}
+            style={styles.saveAction}
+          />
           <Text style={styles.xpLabel}>{entry.reflection ? `${reflectionXpPerEntry} XP earned` : `+${reflectionXpPerEntry} XP`}</Text>
         </View>
         {error && <Text accessibilityLiveRegion="polite" style={styles.errorText}>{error}</Text>}
@@ -117,12 +159,14 @@ function Psychology({ entry, analysis, draft, onChange }: {
 
 function Folklore({ analysis }: { analysis: DreamAnalysis['folklore_analysis'] }) {
   return (
-    <View style={[styles.panel, styles.folklore]}>
-      <View style={styles.reflectionHeader}>
-        <Text accessibilityRole="header" style={[styles.sectionTitle, styles.folkloreTitle]}>Traditional meaning</Text>
-        <Text accessibilityLabel={`Omen ${analysis.omen_type}`} style={[styles.omen, styles.omenText]}>{analysis.omen_type}</Text>
+    <View style={styles.reading}>
+      <View style={styles.section}>
+        <View style={styles.reflectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Traditional meaning</Text>
+          <Text accessibilityLabel={`Omen ${analysis.omen_type}`} style={[styles.omen, styles.omenText]}>{analysis.omen_type}</Text>
+        </View>
+        <Text style={styles.bodyText}>{analysis.traditional_meaning}</Text>
       </View>
-      <Text style={styles.bodyText}>{analysis.traditional_meaning}</Text>
       <View style={styles.culturalNote}>
         <Text style={styles.noteHeading}>Cultural note</Text>
         <Text style={styles.bodyText}>{analysis.cultural_note}</Text>
@@ -141,26 +185,24 @@ function AnalysisStatus({ entry, canAnalyze }: { entry: DreamEntry; canAnalyze: 
   return (
     <View style={styles.panel}>
       <View style={styles.panelHeading}>
-        {analyzing ? <ActivityIndicator color={colors.kintsugi} /> : <Clock3 color={colors.kintsugi} size={20} strokeWidth={1.5} />}
+        {analyzing ? <ActivityIndicator color={colors.stone} /> : <Clock3 color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />}
         <Text accessibilityLiveRegion="polite" style={styles.panelLabel}>{entryStatusLabel[entry.status]}</Text>
       </View>
       <Text style={styles.bodyText}>{message}</Text>
       {!analyzing && canAnalyze && (
-        <Pressable
-          accessibilityRole="button"
+        <Action
+          icon={RefreshCw}
           onPress={() => { void analyzeEntry(entry.id); }}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-        >
-          <RefreshCw color={colors.washi} size={15} strokeWidth={1.5} />
-          <Text style={styles.actionLabel}>{entry.status === 'error' ? 'Retry analysis' : 'Analyze dream'}</Text>
-        </Pressable>
+          label={entry.status === 'error' ? 'Retry analysis' : 'Analyze dream'}
+          style={styles.inlineAction}
+        />
       )}
     </View>
   );
 }
 
-function DreamContent({ entry, wide }: { entry: DreamEntry; wide: boolean }) {
-  const [tab, setTab] = useState<DreamTab>('psychology');
+function DreamContent({ entry }: { entry: DreamEntry }) {
+  const [tab, setTab] = useState<DreamTab>('overview');
   const [draft, setDraft] = useState(entry.reflection?.text ?? '');
   const syncEntry = useYumeStore((state) => state.syncEntry);
   const analysis = entry.analysis;
@@ -170,14 +212,17 @@ function DreamContent({ entry, wide }: { entry: DreamEntry; wide: boolean }) {
   return (
     <>
       <View style={styles.heading}>
-        <Text style={styles.date}>{formatEntryDate(entry, true)}</Text>
-        <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide]}>{getDreamTitle(entry)}</Text>
+        <View style={styles.metadata}>
+          <Text style={styles.date}>{formatEntryDate(entry, true)}</Text>
+          {analysis && <Text style={styles.date}>· {analysis.map_biome}</Text>}
+        </View>
+        <Text accessibilityRole="header" style={styles.title}>{getDreamTitle(entry)}</Text>
       </View>
 
       {isCheckIn ? (
         <View style={styles.panel}>
           <View style={styles.panelHeading}>
-            <Moon color={colors.kintsugi} size={20} strokeWidth={1.5} />
+            <Moon color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />
             <Text accessibilityRole="header" style={styles.panelLabel}>No dream recalled</Text>
           </View>
           <Text style={styles.bodyText}>
@@ -186,37 +231,21 @@ function DreamContent({ entry, wide }: { entry: DreamEntry; wide: boolean }) {
         </View>
       ) : (
         <>
-          <DreamCover entry={entry} style={[styles.artwork, wide && styles.artworkWide]} />
-          {analysis && <DreamSummary analysis={analysis} />}
+          <DreamCover entry={entry} scrim style={styles.artwork} />
+          <UnderlineTabs tab={tab} onChange={setTab} />
 
-          <View accessibilityRole="tablist" style={styles.tabs}>
-            {tabs.map(({ id, label, Icon }) => {
-              const selected = id === tab;
-              return (
-                <Pressable
-                  key={id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  onPress={() => setTab(id)}
-                  style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}
-                >
-                  <Icon size={17} color={selected ? colors.kintsugi : colors.stone} strokeWidth={1.5} />
-                  <Text style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {tab === 'dialogue' ? (
-            <View style={styles.section}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Voice memo</Text>
-              {clips.length > 0 || entry.demo ? (
-                <RecordingPlayer clips={clips} ambient={entry.demo} />
-              ) : (
-                <View style={styles.panel}><Text style={styles.bodyText}>Voice memo unavailable for this entry.</Text></View>
-              )}
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Transcript</Text>
-              <View style={styles.panel}>
+          {tab === 'audio' ? (
+            <View style={styles.reading}>
+              <View style={styles.section}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>Voice memo</Text>
+                {clips.length > 0 || entry.demo ? (
+                  <RecordingPlayer clips={clips} ambient={entry.demo} />
+                ) : (
+                  <Text style={styles.bodyText}>Voice memo unavailable for this entry.</Text>
+                )}
+              </View>
+              <View style={styles.section}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>Transcript</Text>
                 <Text selectable style={styles.bodyText}>
                   {entry.transcript ?? (analysis ? 'Transcript unavailable for this entry.' : 'The transcript will appear here after analysis.')}
                 </Text>
@@ -226,19 +255,10 @@ function DreamContent({ entry, wide }: { entry: DreamEntry; wide: boolean }) {
             <AnalysisStatus entry={entry} canAnalyze={Boolean(entry.transcript || clips.length)} />
           ) : tab === 'psychology' ? (
             <Psychology entry={entry} analysis={analysis.psychological_analysis} draft={draft} onChange={setDraft} />
-          ) : (
+          ) : tab === 'folklore' ? (
             <Folklore analysis={analysis.folklore_analysis} />
-          )}
-
-          {tab !== 'dialogue' && analysis && analysis.symbols.length > 0 && (
-            <View style={styles.section}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Dream symbols</Text>
-              <View style={styles.chips}>
-                {analysis.symbols.map((symbol, index) => (
-                  <Text key={`${symbol}:${index}`} style={styles.chip}>{symbol.replace(/[-_]/g, ' ')}</Text>
-                ))}
-              </View>
-            </View>
+          ) : (
+            <Overview analysis={analysis} />
           )}
         </>
       )}
@@ -246,13 +266,10 @@ function DreamContent({ entry, wide }: { entry: DreamEntry; wide: boolean }) {
       {entry.syncStatus === 'error' && (
         <View style={styles.sync}>
           <Text style={styles.bodyText}>Saved on this device</Text>
-          <Pressable
-            accessibilityRole="button"
+          <Action
             onPress={() => { void syncEntry(entry.id); }}
-            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-          >
-            <Text style={styles.backLabel}>Retry sync</Text>
-          </Pressable>
+            label="Retry sync"
+          />
         </View>
       )}
     </>
@@ -262,8 +279,7 @@ function DreamContent({ entry, wide }: { entry: DreamEntry; wide: boolean }) {
 export default function DreamScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { width } = useWindowDimensions();
-  const wide = width >= 720;
+  const insets = useSafeAreaInsets();
   const entry = useYumeStore((state) => state.entries.find((item) => item.id === id));
   const hydrated = useYumeStore((state) => state.hydrated);
   const [shareId, setShareId] = useState<string>();
@@ -274,32 +290,33 @@ export default function DreamScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <View style={[styles.content, wide && styles.contentWide]}>
+        <ScrollView
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.scrollBottom }]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <View style={styles.content}>
             <View style={styles.nav}>
-              <Pressable accessibilityRole="button" onPress={goBack} style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
-                <ArrowLeft color={colors.washi} size={19} strokeWidth={1.5} />
-                <Text style={styles.backLabel}>Back</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+                <ArrowLeft color={colors.washi} size={sizes.navIcon} strokeWidth={1.5} />
               </Pressable>
-              {entry?.demo && <Text style={styles.sampleFlag}>Sample entry</Text>}
               {entry && entry.status !== 'check-in' && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Share Card"
                   onPress={() => { Keyboard.dismiss(); setShareId(entry.id); }}
-                  style={({ pressed }) => [styles.share, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
                 >
-                  <Share2 size={15} color={colors.kintsugi} strokeWidth={1.5} />
-                  <Text style={styles.shareLabel}>Share Card</Text>
+                  <Share2 size={sizes.navIcon} color={colors.washi} strokeWidth={1.5} />
                 </Pressable>
               )}
             </View>
 
             {!hydrated ? (
               <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Loading dream entry">
-                <ActivityIndicator color={colors.kintsugi} />
+                <ActivityIndicator color={colors.stone} />
               </View>
             ) : !entry ? (
               <View style={styles.panel}>
@@ -307,7 +324,7 @@ export default function DreamScreen() {
                 <Text style={styles.bodyText}>This dream entry could not be found on this device.</Text>
               </View>
             ) : (
-              <DreamContent key={entry.id} entry={entry} wide={wide} />
+              <DreamContent key={entry.id} entry={entry} />
             )}
           </View>
         </ScrollView>
@@ -321,54 +338,49 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.sumi },
   keyboard: { flex: 1 },
   scroll: { alignItems: 'center' },
-  content: { maxWidth: 760, width: '100%', gap: 20, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 45 },
-  contentWide: { gap: 24, paddingHorizontal: 30, paddingTop: 23, paddingBottom: 55 },
-  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingRight: 8 },
-  backLabel: { color: colors.washi, fontFamily: fonts.sansMedium, fontSize: 13 },
-  share: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: '#4C3B2C', backgroundColor: '#29231C', marginLeft: 'auto' },
-  shareLabel: { color: colors.washi, fontFamily: fonts.sansSemiBold, fontSize: 12 },
-  pressed: { opacity: 0.75 },
-  sampleFlag: { flexShrink: 1, color: colors.stone, fontFamily: fonts.sansMedium, fontSize: 11 },
+  content: { maxWidth: 680, width: '100%', gap: spacing.section, paddingHorizontal: spacing.gutter, paddingTop: spacing.sm },
+  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  iconButton: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: opacity.pressed },
   loading: { minHeight: 120, alignItems: 'center', justifyContent: 'center' },
-  heading: { gap: 5 },
-  date: { color: '#C3A778', fontFamily: fonts.sansSemiBold, fontSize: 10, letterSpacing: 1.3, textTransform: 'uppercase' },
-  title: { color: colors.washi, fontFamily: fonts.serif, fontSize: 37, lineHeight: 47 },
-  titleWide: { fontSize: 46, lineHeight: 59 },
-  artwork: { height: 184, aspectRatio: undefined, borderRadius: 14 },
-  artworkWide: { height: 280 },
-  summary: { gap: 13 },
-  summaryText: { color: colors.washi, fontFamily: fonts.sans, fontSize: 15, lineHeight: 24 },
-  chips: { flexDirection: 'row', gap: 7, flexWrap: 'wrap' },
-  chip: { fontFamily: fonts.sansMedium, fontSize: 11, color: colors.stone, paddingVertical: 6, paddingHorizontal: 9, borderRadius: 6, backgroundColor: colors.ink, borderWidth: 1, borderColor: colors.hairline },
-  tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 13, borderWidth: 1, borderColor: colors.hairline, backgroundColor: '#191714' },
-  tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 9, gap: 4, paddingHorizontal: 4, paddingVertical: 5, borderWidth: 1, borderColor: 'transparent' },
-  selectedTab: { borderColor: '#594733', backgroundColor: '#30281F' },
-  tabText: { color: colors.stone, fontFamily: fonts.sansMedium, fontSize: 11, textAlign: 'center' },
+  heading: { gap: spacing.sm },
+  metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  date: { ...typography.label, ...typography.tabular },
+  title: typography.display,
+  artwork: { aspectRatio: 16 / 10, borderRadius: radii.card },
+  summary: { gap: spacing.cardGap },
+  summaryText: { ...typography.body, color: colors.washi },
+  overviewNotes: { borderTopColor: colors.hairline, borderTopWidth: stroke.hairline, paddingVertical: spacing.md, marginTop: spacing.xs, gap: spacing.md },
+  note: { gap: spacing.xs },
+  stat: { ...typography.body, ...typography.tabular, color: colors.washi },
+  tabs: { flexDirection: 'row', flexGrow: 1 },
+  tabRule: { borderBottomWidth: stroke.hairline, borderBottomColor: colors.hairline, marginTop: -spacing.sm },
+  scrollingTabs: { minWidth: '100%' },
+  tab: { minHeight: sizes.iconButton, justifyContent: 'center', alignItems: 'center' },
+  balancedTab: { flex: 1, paddingHorizontal: spacing.xs },
+  scrollingTab: { flexGrow: 1, paddingHorizontal: spacing.cardGap },
+  selectedTab: { position: 'absolute', left: spacing.xs, right: spacing.xs, bottom: 0, height: 1, backgroundColor: colors.shuSoft },
+  tabText: { ...typography.meta, textAlign: 'center' },
   selectedTabText: { color: colors.washi, fontFamily: fonts.sansSemiBold },
-  section: { gap: 12 },
-  sectionTitle: { color: colors.washi, fontFamily: fonts.serif, fontSize: 24, lineHeight: 32 },
-  panel: { backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: 1, borderRadius: 13, padding: 15, gap: 12 },
-  psychology: { borderColor: '#405058' },
-  folklore: { borderColor: '#554632' },
-  folkloreTitle: { flexShrink: 1 },
-  panelHeading: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  panelLabel: { flexShrink: 1, color: colors.washi, fontFamily: fonts.sansSemiBold, fontSize: 13, lineHeight: 20 },
-  bodyText: { color: colors.stone, fontFamily: fonts.sans, fontSize: 14, lineHeight: 23 },
-  prompt: { color: colors.washi, fontFamily: fonts.serif, fontSize: 22, lineHeight: 31 },
-  reflectionHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 9, justifyContent: 'space-between' },
-  reflectedSeal: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: colors.shu, backgroundColor: '#3B241F', transform: [{ rotate: '-3deg' }] },
-  reflectionInput: { backgroundColor: '#171614', borderWidth: 1, borderColor: colors.hairline, borderRadius: 8, minHeight: 105, color: colors.washi, fontFamily: fonts.sans, fontSize: 14, lineHeight: 22, padding: 11, textAlignVertical: 'top' },
-  reflectionActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 9, justifyContent: 'space-between' },
-  xpLabel: { color: colors.kintsugi, fontFamily: fonts.sansSemiBold, fontSize: 11 },
-  errorText: { color: '#F0A294', fontFamily: fonts.sansMedium, fontSize: 12, lineHeight: 18 },
-  culturalNote: { gap: 5, borderTopColor: colors.hairline, borderTopWidth: 1, paddingTop: 12 },
-  noteHeading: { color: colors.washi, fontFamily: fonts.sansSemiBold, fontSize: 10, letterSpacing: 0.7, textTransform: 'uppercase' },
-  omen: { alignSelf: 'flex-start', backgroundColor: '#3B241F', borderColor: colors.shu, borderRadius: 4, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 5 },
-  omenText: { color: '#F0A294', fontFamily: fonts.sansSemiBold, fontSize: 10, letterSpacing: 0.7, textTransform: 'uppercase' },
-  action: { alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, paddingHorizontal: 13, minHeight: 44, borderRadius: 8, backgroundColor: colors.ink },
-  saveAction: { backgroundColor: '#743A2E', borderColor: colors.shu, borderWidth: 1 },
-  disabled: { opacity: 0.55 },
-  actionLabel: { color: colors.washi, fontFamily: fonts.sansSemiBold, fontSize: 13 },
-  sync: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
+  reading: { gap: spacing.section },
+  section: { gap: spacing.cardGap },
+  sectionTitle: { ...typography.cardTitle, flexShrink: 1 },
+  panel: { backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, padding: spacing.gutter, gap: spacing.cardGap },
+  panelHeading: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  panelLabel: { ...typography.label, flexShrink: 1, color: colors.washi },
+  bodyText: typography.body,
+  prompt: { ...typography.body, color: colors.washi },
+  reflectionHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' },
+  reflectedSeal: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.shuWash },
+  reflectionInput: { ...typography.body, backgroundColor: colors.ink, borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.panel, minHeight: 112, color: colors.washi, padding: spacing.md, textAlignVertical: 'top' },
+  reflectionActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.cardGap, justifyContent: 'space-between' },
+  xpLabel: typography.meta,
+  errorText: { ...typography.meta, color: colors.shuSoft },
+  culturalNote: { gap: spacing.sm, borderTopColor: colors.hairline, borderTopWidth: stroke.hairline, paddingTop: spacing.md },
+  noteHeading: typography.label,
+  omen: { alignSelf: 'flex-start', backgroundColor: colors.shuWash, borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  omenText: { ...typography.label, color: colors.shuSoft },
+  inlineAction: { alignSelf: 'flex-start' },
+  saveAction: { flexShrink: 1 },
+  sync: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.cardGap },
 });

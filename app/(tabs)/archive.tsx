@@ -1,16 +1,18 @@
 import * as Haptics from 'expo-haptics';
+import Hand from 'lucide-react-native/icons/hand';
 import { useEffect, useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HanafudaCard } from '../../src/features/archive/HanafudaCard';
 import { countSymbolDreams, symbolDeck } from '../../src/features/archive/symbolDeck';
 import { reflectionXpPerEntry, useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts } from '../../src/theme/tokens';
+import { colors, fonts, radii, spacing, typography } from '../../src/theme/tokens';
 import { Check } from '../../src/ui/icons';
 import { Action, Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
 
 const checksPerMilestone = 10;
+const archiveMaxWidth = 740;
 
 function LucidityResonance({ reflectionXP }: { reflectionXP: number }) {
   const hydrated = useYumeStore((state) => state.hydrated);
@@ -34,19 +36,14 @@ function LucidityResonance({ reflectionXP }: { reflectionXP: number }) {
 
   return (
     <Surface style={styles.lucidity}>
-      <View pointerEvents="none" style={styles.lucidityArt}>
-        <Svg width="132" height="132" viewBox="0 0 132 132" accessible={false}>
-          <Circle cx="66" cy="66" r="57" fill="none" stroke="#C69C4D" opacity={0.21} />
-          <Circle cx="66" cy="66" r="46" fill="none" stroke="#C69C4D" opacity={0.2} strokeDasharray="2 5" />
-          <Circle cx="66" cy="66" r="37" fill="#C4513D" opacity={0.09} />
-          <Path d="M48 103L46 93Q31 84 30 74Q28 69 34 68Q43 70 47 78L42 55Q40 50 44 48Q47 47 49 52L56 68L51 42Q50 37 55 37Q58 37 60 43L67 64L65 37Q65 31 70 32Q73 33 74 38L78 64L82 47Q84 42 89 44Q92 45 90 50L89 80Q88 93 81 103Z" fill="#312722" stroke="#BC9874" strokeWidth="1.4" strokeLinejoin="round" opacity={0.62} />
-          <Path d="M50 79Q61 77 67 85Q74 78 80 79M59 96Q65 91 75 92" fill="none" stroke="#BC9874" strokeWidth="1" strokeLinecap="round" opacity={0.56} />
-          <Circle cx="20" cy="38" r="2" fill="#C69C4D" opacity={0.55} /><Circle cx="110" cy="95" r="2.3" fill="#C4513D" opacity={0.65} />
-        </Svg>
-      </View>
       <View style={styles.lucidityHeading}>
-        <Text accessibilityRole="header" style={styles.resonanceTitle}>Lucidity Resonance</Text>
-        <Text style={styles.lucidityDescription}>Look at your hands. Notice their details and ask yourself if you’re dreaming.</Text>
+        <View style={styles.resonanceCopy}>
+          <Text accessibilityRole="header" style={styles.resonanceTitle}>Lucidity Resonance</Text>
+          <Text style={pageText.body}>Look at your hands and ask yourself if you’re dreaming.</Text>
+        </View>
+        <View pointerEvents="none" style={styles.resonanceMark}>
+          <Hand size={18} color={colors.stone} strokeWidth={1.5} />
+        </View>
       </View>
       <View style={styles.meterBlock}>
         <View style={styles.meterLabels}>
@@ -58,8 +55,8 @@ function LucidityResonance({ reflectionXP }: { reflectionXP: number }) {
         </View>
       </View>
       <View style={styles.resonanceActions}>
-        <Action icon={Check} label="I checked my hands" disabled={!hydrated} onPress={logCheck} style={styles.checkAction} />
-        <Text style={styles.reflectionXP}>{reflectionXP} reflection XP</Text>
+        <Action icon={Check} label="I checked my hands" disabled={!hydrated} onPress={logCheck} />
+        {reflectionXP > 0 && <Text style={styles.stat}>{reflectionXP} reflection XP</Text>}
       </View>
     </Surface>
   );
@@ -70,35 +67,28 @@ export default function ArchiveScreen() {
   const hydrated = useYumeStore((state) => state.hydrated);
   const counts = useMemo(() => countSymbolDreams(entries), [entries]);
   const reflectionXP = useMemo(() => new Set(entries.filter((entry) => entry.reflection).map((entry) => entry.id)).size * reflectionXpPerEntry, [entries]);
-  const { width, fontScale } = useWindowDimensions();
-  const columns = width < 350 || fontScale > 1.25 ? 1 : width >= 720 ? 3 : 2;
-  const rows = Array.from({ length: Math.ceil(symbolDeck.length / columns) }, (_, row) =>
-    symbolDeck.slice(row * columns, (row + 1) * columns),
-  );
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const contentWidth = Math.min(width - insets.left - insets.right, archiveMaxWidth);
+  const cardWidth = (contentWidth - spacing.gutter * 2 - spacing.cardGap) / 2;
 
   return (
-    <Page maxWidth={740}>
+    <Page maxWidth={archiveMaxWidth}>
       <PageTitle title="Archive" description="Collect the symbols that recur in your dreams." />
       <LucidityResonance reflectionXP={reflectionXP} />
       <View style={styles.deckHeader}>
         <View style={styles.deckHeading}>
           <Text accessibilityRole="header" style={pageText.section}>Hanafuda deck</Text>
-          <Text style={styles.collectionCount}>{counts.size} of {symbolDeck.length} collected</Text>
+          <Text style={styles.stat}>{counts.size} of {symbolDeck.length} collected</Text>
         </View>
-        <Text style={pageText.body}>Flip a collected card to read its meanings.</Text>
       </View>
       {hydrated ? (
         <View style={styles.deck}>
-          {rows.map((row, index) => (
-            <View key={index} style={styles.row}>
-              {row.map((card) => <HanafudaCard key={card.id} card={card} count={counts.get(card.id) ?? 0} />)}
-              {Array.from({ length: columns - row.length }, (_, slot) => <View key={`empty-${slot}`} style={styles.emptySlot} />)}
-            </View>
-          ))}
+          {symbolDeck.map((card) => <HanafudaCard key={card.id} card={card} count={counts.get(card.id) ?? 0} width={cardWidth} />)}
         </View>
       ) : (
         <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Loading the Hanafuda deck">
-          <ActivityIndicator color={colors.kintsugi} />
+          <ActivityIndicator color={colors.stone} />
         </View>
       )}
     </Page>
@@ -106,25 +96,21 @@ export default function ArchiveScreen() {
 }
 
 const styles = StyleSheet.create({
-  lucidity: { gap: 17, overflow: 'hidden', borderColor: '#544233', backgroundColor: '#251E19' },
-  lucidityHeading: { gap: 6 },
-  lucidityArt: { position: 'absolute', right: -17, top: -18, opacity: 0.63 },
-  resonanceTitle: { color: colors.washi, fontFamily: fonts.serifBold, fontSize: 24, lineHeight: 31 },
-  lucidityDescription: { color: '#C8B7A3', fontFamily: fonts.sans, fontSize: 12, lineHeight: 19, maxWidth: 320 },
-  meterBlock: { gap: 6 },
-  meterLabels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  milestone: { color: '#DBB98A', fontFamily: fonts.sansSemiBold, fontSize: 11, lineHeight: 16 },
-  checkCount: { color: '#C8B7A3', fontFamily: fonts.sansMedium, fontSize: 11, lineHeight: 16 },
-  track: { backgroundColor: '#413229', height: 6, borderRadius: 3, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 3, backgroundColor: colors.kintsugi },
-  resonanceActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 9 },
-  checkAction: { alignSelf: 'flex-start', backgroundColor: '#342820', borderColor: '#594439' },
-  reflectionXP: { color: colors.stone, fontFamily: fonts.sansMedium, fontSize: 11, lineHeight: 17 },
-  deckHeader: { marginTop: 26, marginBottom: 13, gap: 5 },
-  deckHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9, flexWrap: 'wrap' },
-  collectionCount: { color: colors.kintsugi, fontFamily: fonts.sansMedium, fontSize: 11, lineHeight: 17 },
-  deck: { gap: 12 },
-  row: { flexDirection: 'row', alignItems: 'stretch', gap: 12 },
-  emptySlot: { flex: 1, minWidth: 0 },
+  lucidity: { gap: spacing.md },
+  lucidityHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.cardGap },
+  resonanceCopy: { flex: 1, gap: spacing.xs },
+  resonanceTitle: { ...typography.cardTitle, fontFamily: fonts.sansSemiBold },
+  resonanceMark: { alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: radii.pill, backgroundColor: colors.ink },
+  meterBlock: { gap: spacing.sm },
+  meterLabels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  milestone: { ...typography.meta, ...typography.tabular, color: colors.washi },
+  checkCount: { ...typography.meta, ...typography.tabular, color: colors.stone },
+  track: { backgroundColor: colors.ink, height: spacing.xs, borderRadius: radii.pill, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: radii.pill, backgroundColor: colors.washi },
+  resonanceActions: { gap: spacing.sm },
+  stat: { ...typography.meta, ...typography.tabular, color: colors.stone },
+  deckHeader: { marginTop: spacing.section, marginBottom: spacing.cardGap },
+  deckHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
+  deck: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.cardGap },
   loading: { minHeight: 80, alignItems: 'center', justifyContent: 'center' },
 });

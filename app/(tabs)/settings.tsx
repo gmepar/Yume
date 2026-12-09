@@ -2,7 +2,7 @@ import { AudioLines, Check, Cloud, Moon, Sparkles } from '../../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { isDreamCloudEnabled, type DreamPersona } from '../../src/features/analysis';
 import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts } from '../../src/theme/tokens';
+import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
 
 const personas = [
@@ -16,20 +16,20 @@ export default function SettingsScreen() {
   const setPersona = useYumeStore((state) => state.setPersona);
 
   return (
-    <Page>
+    <Page maxWidth={900}>
       <PageTitle title="Settings" description="Make the wake-up call feel right for you." />
       <View style={[styles.layout, width >= 870 && styles.layoutWide]}>
         <Surface style={styles.panel}>
-          <View style={styles.heading}><AudioLines size={22} color={colors.kintsugi} strokeWidth={1.5} /><Text style={pageText.section}>Call persona</Text></View>
+          <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text style={pageText.section}>Call persona</Text></View>
           <View style={styles.choices}>
             {personas.map(({ id, name, description, Icon }) => {
               const checked = persona === id;
               return (
                 <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked }} onPress={() => setPersona(id)}
                   style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.pressed]}>
-                  <View style={styles.icon}><Icon color={checked ? '#E6AC98' : colors.stone} size={21} strokeWidth={1.5} /></View>
+                  <View style={styles.icon}><Icon color={checked ? colors.washi : colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>
                   <View style={styles.choiceCopy}><Text style={pageText.label}>{name}</Text><Text style={pageText.body}>{description}</Text></View>
-                  <View style={[styles.radio, checked && styles.checked]}>{checked && <Check size={13} color="#F7D0BC" strokeWidth={1.8} />}</View>
+                  <View style={[styles.radio, checked && styles.checked]}>{checked && <Check size={spacing.cardGap} color={colors.sumi} strokeWidth={1.8} />}</View>
                 </Pressable>
               );
             })}
@@ -37,11 +37,11 @@ export default function SettingsScreen() {
         </Surface>
         <View style={styles.details}>
           <Surface style={styles.panel}>
-            <View style={styles.heading}><AudioLines size={22} color={colors.kintsugi} strokeWidth={1.5} /><Text style={pageText.section}>Voice</Text></View>
+            <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text style={pageText.section}>Voice</Text></View>
             <Text style={pageText.body}>Yume speaks softly in English. After saying good morning, she leaves room for you to remember.</Text>
           </Surface>
           <Surface style={styles.panel}>
-            <View style={styles.heading}><Cloud size={22} color={colors.kintsugi} strokeWidth={1.5} /><Text style={pageText.section}>Dream storage</Text></View>
+            <View style={styles.heading}><Cloud size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text style={pageText.section}>Dream storage</Text></View>
             <Text style={pageText.body}>{isDreamCloudEnabled ? 'Your recordings are saved here first. Yume uses your private cloud journal to process and sync them when connected.' : 'Your journal stays on this device. Try a sample call to preview the analysis.'}</Text>
             <Text style={styles.value}>{isDreamCloudEnabled ? 'Cloud configured' : 'Local journal · Demo analysis'}</Text>
           </Surface>
@@ -52,18 +52,18 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  layout: { gap: 15 },
-  layoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
-  panel: { flex: 1, gap: 14 },
-  details: { flex: 1, gap: 15 },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  choices: { gap: 9 },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: colors.sumi, borderRadius: 9, borderWidth: 1, borderColor: colors.hairline },
-  selected: { borderColor: '#704638', backgroundColor: '#31241F' },
-  choiceCopy: { flex: 1, gap: 2 },
-  icon: { width: 37, height: 37, borderRadius: 8, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  radio: { width: 19, height: 19, borderRadius: 10, borderWidth: 1, borderColor: '#685E52', alignItems: 'center', justifyContent: 'center' },
-  checked: { backgroundColor: '#783B31', borderColor: '#A65543' },
-  value: { fontFamily: fonts.sansMedium, fontSize: 12, color: '#D4B480' },
-  pressed: { opacity: 0.7 },
+  layout: { gap: spacing.cardGap },
+  layoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.gutter },
+  panel: { flex: 1, gap: spacing.md },
+  details: { flex: 1, gap: spacing.cardGap },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  choices: { gap: spacing.cardGap },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.cardGap, minHeight: sizes.action, backgroundColor: colors.sumi, borderRadius: radii.panel, borderWidth: stroke.hairline, borderColor: colors.hairline },
+  selected: { backgroundColor: colors.ink },
+  choiceCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  icon: { width: sizes.navIcon, alignItems: 'center', justifyContent: 'center' },
+  radio: { width: sizes.navIcon, height: sizes.navIcon, borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.stone, alignItems: 'center', justifyContent: 'center' },
+  checked: { backgroundColor: colors.washi, borderColor: colors.washi },
+  value: typography.meta,
+  pressed: { opacity: opacity.pressed },
 });

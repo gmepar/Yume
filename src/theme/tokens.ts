@@ -1,14 +1,22 @@
+import { StyleSheet, type TextStyle } from 'react-native';
+
 export const colors = {
-  sumi: '#141311',
-  charcoal: '#1D1B18',
-  ink: '#26231F',
-  hairline: '#312D28',
-  washi: '#EAE4D7',
-  stone: '#9C9488',
-  shu: '#C4513D',
-  ai: '#5B7C91',
-  koke: '#788F72',
-  kintsugi: '#C69C4D',
+  sumi: '#0E0F12',
+  charcoal: '#15171C',
+  ink: '#1C1F26',
+  hairline: 'rgba(244, 240, 232, 0.08)',
+  washi: '#F4F0E8',
+  stone: '#9E998E',
+  muted: '#68645D',
+  shu: '#C44D3B',
+  shuSoft: '#E78170',
+  shuWash: 'rgba(196, 77, 59, 0.15)',
+  ai: '#8FA9B7',
+  koke: '#88A18B',
+  kintsugi: '#C8A055',
+  goldWash: 'rgba(200, 160, 85, 0.14)',
+  scrim: 'rgba(14, 15, 18, 0.76)',
+  frost: 'rgba(21, 23, 28, 0.96)',
 } as const;
 
 export const fonts = {
@@ -18,3 +26,30 @@ export const fonts = {
   sansMedium: 'Inter_500Medium',
   sansSemiBold: 'Inter_600SemiBold',
 } as const;
+
+export const spacing = {
+  xs: 4,
+  sm: 8,
+  cardGap: 12,
+  md: 16,
+  gutter: 20,
+  section: 24,
+  xl: 32,
+  xxl: 48,
+  scrollBottom: 96,
+} as const;
+
+export const radii = { card: 20, panel: 14, pill: 999 } as const;
+export const sizes = { action: 52, iconButton: 44, navIcon: 20 } as const;
+export const opacity = { pressed: 0.74, disabled: 0.48, coverScrim: 0.42 } as const;
+export const stroke = { hairline: StyleSheet.hairlineWidth } as const;
+
+export const typography = StyleSheet.create({
+  display: { fontFamily: fonts.serif, fontSize: 42, lineHeight: 52, letterSpacing: -1.25, color: colors.washi },
+  screenTitle: { fontFamily: fonts.serif, fontSize: 26, lineHeight: 34, letterSpacing: -0.45, color: colors.washi },
+  cardTitle: { fontFamily: fonts.serifBold, fontSize: 18, lineHeight: 26, color: colors.washi },
+  body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 23, color: colors.stone },
+  label: { fontFamily: fonts.sansSemiBold, fontSize: 11, lineHeight: 16, letterSpacing: 1.4, textTransform: 'uppercase', color: colors.stone },
+  meta: { fontFamily: fonts.sansMedium, fontSize: 12, lineHeight: 18, color: colors.stone, fontVariant: ['tabular-nums'] },
+  tabular: { fontVariant: ['tabular-nums'] },
+} satisfies Record<string, TextStyle>);

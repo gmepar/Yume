@@ -114,7 +114,7 @@ const RegionMark = memo(function RegionMark({ region, index, count, faded }: {
       <Text x={0} y={33} textAnchor="middle" fontFamily="serif" fontSize={99} fill={region.ink} opacity={0.30}>
         {region.watermark}
       </Text>
-      <Text x={0} y={127} textAnchor="middle" fontFamily="serif" fontSize={22} fill="#C8BA9D" letterSpacing={4}>
+      <Text x={0} y={127} textAnchor="middle" fontFamily="serif" fontSize={24} fill={colors.washi} fillOpacity={0.82} letterSpacing={3}>
         {region.biome.toUpperCase()}
       </Text>
       <Line x1={-17} x2={17} y1={140} y2={140} stroke={colors.kintsugi} strokeWidth={1} strokeOpacity={0.45} />
@@ -132,16 +132,16 @@ export const RealmTopography = memo(function RealmTopography({ width, height, co
     <Svg width={width} height={height} viewBox={`0 0 ${realmWidth} ${realmHeight}`} accessible={false}>
       <Defs>
         <LinearGradient id="realm-paper" x1="3%" y1="0%" x2="95%" y2="95%">
-          <Stop offset="0" stopColor="#2B241C" />
-          <Stop offset="0.52" stopColor="#221D18" />
-          <Stop offset="1" stopColor="#1A1714" />
+          <Stop offset="0" stopColor={colors.ink} />
+          <Stop offset="0.55" stopColor={colors.charcoal} />
+          <Stop offset="1" stopColor={colors.sumi} />
         </LinearGradient>
       </Defs>
       <Rect width={realmWidth} height={realmHeight} fill="url(#realm-paper)" />
-      <Path d={softGrain} stroke="#BEA482" strokeWidth={1.35} strokeOpacity={0.14} fill="none" />
-      <Path d={darkGrain} stroke="#120E0B" strokeWidth={2} strokeOpacity={0.27} fill="none" />
-      <Rect x={17} y={17} width={726} height={986} rx={7} fill="none" stroke="#806B51" strokeOpacity={0.33} strokeWidth={1.1} />
-      <Path d="M24 82V24h59m594 0h59v58m0 856v58h-59m-594 0H24v-58" fill="none" stroke="#AC8857" strokeOpacity={0.48} strokeWidth={1.9} />
+      <Path d={softGrain} stroke={colors.washi} strokeWidth={1.35} strokeOpacity={0.12} fill="none" />
+      <Path d={darkGrain} stroke={colors.sumi} strokeWidth={2} strokeOpacity={0.27} fill="none" />
+      <Rect x={17} y={17} width={726} height={986} rx={7} fill="none" stroke={colors.washi} strokeOpacity={0.16} strokeWidth={1.1} />
+      <Path d="M24 82V24h59m594 0h59v58m0 856v58h-59m-594 0H24v-58" fill="none" stroke={colors.kintsugi} strokeOpacity={0.36} strokeWidth={1.5} />
       <Path d="M518 -56c-2 115 -184 129 -159 238 24 103 123 127 104 207-17 70-179 74-157 172s183 134 163 233c-16 77-119 126-90 248M527 -52c-1 117-183 124-157 222 24 90 133 129 105 218-22 78-181 89-156 172s174 126 161 233c-10 81-117 125-90 249" fill="none" stroke="#8D8578" strokeWidth={1.3} strokeOpacity={0.18} />
       <Path d="M31 360C128 313 206 376 285 366c77-10 114-72 204-74 70-2 86 41 244 20M26 370c106-40 163 26 262 10s121-77 208-76c77 0 103 46 235 18M24 668c112 19 191 -48 268 -42 93 7 144 77 253 61 75-11 113-38 186-44M22 677c111 16 190-38 256-40 85-1 150 70 266 62 83-5 132-49 189-45" fill="none" stroke="#A7977E" strokeOpacity={0.15} strokeWidth={1.6} />
       <Path d="M68 947h77m-38 -36v72m-19 -54 39 36m-39 0 39-36" fill="none" stroke={colors.kintsugi} strokeOpacity={0.49} strokeWidth={1.2} />

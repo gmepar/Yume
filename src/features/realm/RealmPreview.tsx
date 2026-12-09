@@ -2,20 +2,12 @@ import ArrowRight from 'lucide-react-native/icons/arrow-right';
 import X from 'lucide-react-native/icons/x';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { SlideInDown, useReducedMotion } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DreamCover } from '../../components/DreamCover';
 import type { DreamEntry } from '../../store/useYumeStore';
-import { colors, fonts } from '../../theme/tokens';
+import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 import { Action } from '../../ui/primitives';
-import type { DreamOmen } from '../analysis';
 import { entryStatusLabel, formatEntryDate, getDreamTitle } from '../journal/presentation';
-
-const omenColors: Record<DreamOmen, string> = {
-  Positive: '#DBB779',
-  Warning: '#E9907D',
-  Neutral: '#BCB0A1',
-  Transformative: '#C9AED7',
-};
 
 export function RealmPreview({ entry, onClose, onOpen }: {
   entry: DreamEntry;
@@ -27,53 +19,55 @@ export function RealmPreview({ entry, onClose, onOpen }: {
   const summary = entry.analysis?.summary;
 
   return (
-    <Modal visible transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={onClose}>
-      <View style={styles.modalFrame}>
+    <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={onClose}>
+      <SafeAreaProvider>
         <Pressable accessible={false} onPress={onClose} style={styles.scrim} />
-        <Animated.View entering={reducedMotion ? undefined : SlideInDown.duration(260)} style={styles.sheet} accessibilityViewIsModal>
-          <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.content} bounces={false}>
+        <SafeAreaView style={styles.modalFrame} edges={['top', 'left', 'right']} pointerEvents="box-none">
+          <Animated.View entering={reducedMotion ? undefined : SlideInDown.duration(260)} style={styles.sheet} accessibilityViewIsModal>
+            <SafeAreaView style={styles.safeArea} edges={['bottom']}>
               <View style={styles.toolbar}>
                 <Text style={styles.kicker}>{entry.analysis?.map_biome ?? 'Void'}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="Close dream preview" onPress={onClose}
                   style={({ pressed }) => [styles.close, pressed && styles.closePressed]}>
-                  <X color={colors.washi} size={20} strokeWidth={1.4} />
+                  <X color={colors.washi} size={sizes.navIcon} strokeWidth={1.5} />
                 </Pressable>
               </View>
-              <DreamCover entry={entry} style={styles.art} />
-              <View style={styles.copy}>
-                <Text style={styles.date}>{formatEntryDate(entry, true)}</Text>
-                <Text accessibilityRole="header" numberOfLines={2} style={styles.title}>{getDreamTitle(entry)}</Text>
-                <View style={[styles.stamp, omen && { borderColor: omenColors[omen] }]}>
-                  <Text style={[styles.stampLabel, omen && { color: omenColors[omen] }]}>{omen ? `${omen} omen` : entryStatusLabel[entry.status]}</Text>
+              <ScrollView style={styles.scroll} contentContainerStyle={styles.content} bounces={false}>
+                <DreamCover entry={entry} style={styles.art} />
+                <View style={styles.copy}>
+                  <View style={styles.metadata}>
+                    <Text style={typography.meta}>{formatEntryDate(entry, true)}</Text>
+                    <Text style={styles.stamp}>{omen ? `${omen} omen` : entryStatusLabel[entry.status]}</Text>
+                  </View>
+                  <Text accessibilityRole="header" numberOfLines={2} style={typography.screenTitle}>{getDreamTitle(entry)}</Text>
+                  {summary ? <Text numberOfLines={2} style={typography.body}>{summary}</Text> : null}
                 </View>
-                {summary ? <Text numberOfLines={2} style={styles.summary}>{summary}</Text> : null}
+              </ScrollView>
+              <View style={styles.footer}>
+                <Action label="Read Full Dream" onPress={() => onOpen(entry.id)} icon={ArrowRight} primary />
               </View>
-              <Action label="Read Full Dream" onPress={() => onOpen(entry.id)} icon={ArrowRight} primary />
-            </ScrollView>
-          </SafeAreaView>
-        </Animated.View>
-      </View>
+            </SafeAreaView>
+          </Animated.View>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   modalFrame: { flex: 1, justifyContent: 'flex-end' },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(10, 8, 6, 0.76)' },
-  sheet: { maxWidth: 560, maxHeight: '94%', width: '100%', alignSelf: 'center', backgroundColor: colors.charcoal, borderTopLeftRadius: 19, borderTopRightRadius: 19, borderTopWidth: 1, borderTopColor: '#6C5034', overflow: 'hidden' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
+  sheet: { maxWidth: 520, maxHeight: '92%', width: '100%', alignSelf: 'center', backgroundColor: colors.charcoal, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, borderTopWidth: stroke.hairline, borderTopColor: colors.hairline, overflow: 'hidden' },
   safeArea: { flexShrink: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { paddingHorizontal: 19, paddingTop: 8, paddingBottom: 18, gap: 13 },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  kicker: { fontFamily: fonts.sansSemiBold, fontSize: 10.5, lineHeight: 16, color: colors.kintsugi, letterSpacing: 1.5, textTransform: 'uppercase' },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: colors.ink },
-  closePressed: { backgroundColor: '#393027' },
-  art: { borderRadius: 9, maxHeight: 195 },
-  copy: { alignItems: 'flex-start', gap: 7 },
-  date: { fontFamily: fonts.sansMedium, color: colors.stone, fontSize: 11, lineHeight: 16 },
-  title: { fontFamily: fonts.serifBold, color: colors.washi, fontSize: 30, lineHeight: 38, letterSpacing: -0.4 },
-  stamp: { borderWidth: 1, borderColor: '#574739', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 },
-  stampLabel: { fontFamily: fonts.sansSemiBold, fontSize: 10, lineHeight: 14, textTransform: 'uppercase', letterSpacing: 0.7, color: colors.stone },
-  summary: { fontFamily: fonts.sans, color: colors.stone, fontSize: 13, lineHeight: 19 },
+  content: { paddingHorizontal: spacing.gutter, paddingBottom: spacing.md, gap: spacing.md },
+  toolbar: { paddingHorizontal: spacing.gutter, paddingTop: spacing.sm, paddingBottom: spacing.cardGap, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
+  kicker: { ...typography.label, flexShrink: 1 },
+  close: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.ink },
+  closePressed: { opacity: opacity.pressed },
+  art: { borderRadius: radii.panel, aspectRatio: 16 / 10 },
+  copy: { gap: spacing.sm },
+  metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  stamp: { ...typography.meta, color: colors.washi, backgroundColor: colors.ink, borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.xs },
+  footer: { paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, paddingBottom: spacing.md, borderTopWidth: stroke.hairline, borderTopColor: colors.hairline },
 });

@@ -42,11 +42,10 @@ App previews at 390 × 844. The dream journal holds recordings, readings, and mo
 
 | Token | Color | Token | Color |
 | --- | --- | --- | --- |
-| `sumi` | ![#141311](https://img.shields.io/badge/%23141311-141311?style=flat-square) | `washi` | ![#EAE4D7](https://img.shields.io/badge/%23EAE4D7-EAE4D7?style=flat-square) |
-| `charcoal` | ![#1D1B18](https://img.shields.io/badge/%231D1B18-1D1B18?style=flat-square) | `stone` | ![#9C9488](https://img.shields.io/badge/%239C9488-9C9488?style=flat-square) |
-| `ink` | ![#26231F](https://img.shields.io/badge/%2326231F-26231F?style=flat-square) | `shu` | ![#C4513D](https://img.shields.io/badge/%23C4513D-C4513D?style=flat-square) |
-| `hairline` | ![#312D28](https://img.shields.io/badge/%23312D28-312D28?style=flat-square) | `kintsugi` | ![#C69C4D](https://img.shields.io/badge/%23C69C4D-C69C4D?style=flat-square) |
-| `ai` | ![#5B7C91](https://img.shields.io/badge/%235B7C91-5B7C91?style=flat-square) | `koke` | ![#788F72](https://img.shields.io/badge/%23788F72-788F72?style=flat-square) |
+| `sumi` | ![#0E0F12](https://img.shields.io/badge/%230E0F12-0E0F12?style=flat-square) | `washi` | ![#F4F0E8](https://img.shields.io/badge/%23F4F0E8-F4F0E8?style=flat-square) |
+| `charcoal` | ![#15171C](https://img.shields.io/badge/%2315171C-15171C?style=flat-square) | `stone` | ![#9E998E](https://img.shields.io/badge/%239E998E-9E998E?style=flat-square) |
+| `ink` | ![#1C1F26](https://img.shields.io/badge/%231C1F26-1C1F26?style=flat-square) | `muted` | ![#68645D](https://img.shields.io/badge/%2368645D-68645D?style=flat-square) |
+| `shu` | ![#C44D3B](https://img.shields.io/badge/%23C44D3B-C44D3B?style=flat-square) | `kintsugi` | ![#C8A055](https://img.shields.io/badge/%23C8A055-C8A055?style=flat-square) |
 
 [Theme tokens](src/theme/tokens.ts) · [Square brand mark](docs/assets/yume-logo.svg)
 
@@ -69,13 +68,13 @@ On the same Wi-Fi network, scan the terminal QR code using Camera on iOS or the 
 npx expo start --go --tunnel
 ```
 
-In **Rest**, tap **Test Incoming Call → Answer** to hear Yume using the device’s English speech voices. The call and local recording work without cloud credentials. To preview a finished reading, open **Journal** and tap **Load sample entries**.
+In **Rest**, tap **Preview Morning Call → Answer** to hear Yume using the device’s English speech voices. The call and local recording work without cloud credentials. To preview a finished reading, open **Journal** and tap **Load sample entries**.
 
 Expo Go uses the system sound for scheduled notifications. Yume plays your selected ringtone when the incoming-call screen opens.
 
 ### Try the dream collection
 
-1. In an empty **Journal**, tap **Load sample entries**. Open a sample to explore **Psychology**, **Folklore**, and **Dialogue & Audio**. Sample voice memos play a quiet rain preview.
+1. In an empty **Journal**, tap **Load sample entries**. Open a sample to explore **Overview**, **Psychology**, **Folklore**, and **Audio**. Sample voice memos play a quiet rain preview.
 2. Save a note under **Psychology** to stamp the dream **Reflected** and earn 15 XP on this device. Tap **Share Card** to export a postcard with the dream’s cover and omen.
 3. In **Realm**, drag and pinch the scroll, tap a seal to preview its dream, or choose **Center Scroll** to reset the map.
 4. In **Archive**, flip Water or Forest to view its two readings. Collect symbols in 1, 3, and 7 dreams to reach Sumi, Gin, and Kintsugi. Tap **I checked my hands** to log a daytime reality check.
@@ -89,6 +88,14 @@ Run `npm run android` with Android Studio, the Android SDK, and a JDK. On macOS 
 3. **Answer**, grant microphone permission, and speak. Pause for about five seconds to hear a nudge. **Mute / Pause** puts the microphone on hold. **End Call & Save** keeps the recording on the device and starts analysis when the cloud is configured.
 
 If you already had an alarm in an older Android build, save it again in the development build to switch it to full-screen delivery.
+
+### Standalone Android preview
+
+The EAS `preview` profile builds an APK for internal distribution. [Expo APK builds](https://docs.expo.dev/build-reference/apk/)
+
+```sh
+npx eas-cli build --platform android --profile preview
+```
 
 ### Optional live AI and cloud storage
 

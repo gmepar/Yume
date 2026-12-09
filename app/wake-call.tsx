@@ -3,12 +3,9 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
-  AudioLines,
-  Check,
   Clock3,
   Mic,
   MicOff,
-  Moon,
   Phone,
   PhoneOff,
   Sparkles,
@@ -33,7 +30,8 @@ import {
   View,
 } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
   dismissWakeAlarmAlert,
   getRingtonePreset,
@@ -45,7 +43,7 @@ import { MoonDial } from '../src/features/call/MoonDial';
 import { useIncomingRingtone } from '../src/features/call/useIncomingRingtone';
 import { useWakeConversation } from '../src/features/call/useWakeConversation';
 import { useYumeStore } from '../src/store/useYumeStore';
-import { colors, fonts } from '../src/theme/tokens';
+import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
 
 const WAVE_BARS = [0.2, 0.43, 0.65, 0.88, 0.57, 1, 0.7, 0.88, 0.65, 0.43, 0.2];
 
@@ -62,35 +60,32 @@ type ButtonProps = {
   disabled?: boolean;
 };
 
-function CallButton({ label, icon: Icon, onPress, kind = 'quiet', disabled = false }: ButtonProps) {
-  const tinted = kind === 'end';
+function RingButton({ label, icon: Icon, onPress, kind = 'quiet', disabled = false }: ButtonProps) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        kind === 'end' ? styles.endButton : styles.quietButton,
-        (pressed || disabled) && styles.dimmed,
-      ]}
-    >
-      <Icon size={20} strokeWidth={1.5} color={tinted ? '#F6F0E4' : colors.stone} />
-      <Text style={[styles.buttonText, tinted && styles.tintedButtonText]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [styles.ringButton, pressed && styles.dimmed, disabled && styles.disabled]}>
+      <View style={[styles.ringButtonCircle, kind === 'quiet' ? styles.quietButton : styles.callAction]}>
+        <Icon size={24} strokeWidth={1.6} color={colors.washi} />
+      </View>
+      <Text style={styles.ringButtonLabel}>{label}</Text>
     </Pressable>
   );
 }
 
-function RingButton({ label, icon: Icon, onPress, kind = 'quiet', disabled = false }: ButtonProps) {
+function CallBackdrop() {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.ringButton, (pressed || disabled) && styles.dimmed]}>
-      <View style={[styles.ringButtonCircle, kind === 'answer' ? styles.answerButton : styles.quietButton]}>
-        <Icon size={27} strokeWidth={1.6} color={colors.washi} />
-      </View>
-      <Text style={styles.ringButtonLabel}>{label}</Text>
-    </Pressable>
+    <View pointerEvents="none" accessible={false} style={StyleSheet.absoluteFill}>
+      <Svg width="100%" height="100%" viewBox="0 0 400 800" preserveAspectRatio="none">
+        <Defs>
+          <RadialGradient id="call-ink" cx="50%" cy="38%" rx="75%" ry="54%">
+            <Stop offset="0%" stopColor={colors.ink} stopOpacity={0.94} />
+            <Stop offset="65%" stopColor={colors.charcoal} stopOpacity={0.63} />
+            <Stop offset="100%" stopColor={colors.sumi} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="400" height="800" fill="url(#call-ink)" />
+      </Svg>
+    </View>
   );
 }
 
@@ -102,7 +97,7 @@ function CallMeter({ level, muted, speaking }: { level: number; muted: boolean; 
           styles.meterBar,
           {
             height: 3 + Math.round(weight * (muted ? 3 : speaking ? 21 : 8 + level * 26)),
-            backgroundColor: muted ? '#584E42' : speaking ? '#7D99A8' : '#849B7E',
+            backgroundColor: muted ? colors.muted : speaking ? colors.washi : colors.stone,
           },
         ]} />
       ))}
@@ -114,6 +109,7 @@ export default function WakeCallScreen() {
   const params = useLocalSearchParams<{ alarmId?: string; demo?: string; ringtone?: string }>();
   const router = useRouter();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const persona = useYumeStore((state) => state.persona);
   const savedTone = useYumeStore((state) => state.alarm.ringtone);
@@ -223,6 +219,11 @@ export default function WakeCallScreen() {
     void call.begin();
   }
 
+  function checkIn() {
+    stopRingtone.current();
+    void call.checkIn();
+  }
+
   async function snooze() {
     if (scheduling) return;
     setScheduling(true);
@@ -249,35 +250,37 @@ export default function WakeCallScreen() {
     listening: call.muted ? 'Microphone paused' : call.capture === 'microphone' ? 'Listening' : call.capture === 'sample' ? 'Ready to save' : 'Add a note',
     saving: 'Saving your dream',
   }[call.phase];
-  const moonSize = active ? (height < 720 ? 113 : 148) : Math.min(width - 68, height < 660 ? 214 : 292);
+  const availableHeight = height - insets.top - insets.bottom;
+  const moonSize = active
+    ? Math.min(156, Math.max(112, availableHeight * 0.22))
+    : Math.min(width - spacing.gutter * 2, 236, Math.max(138, availableHeight * 0.31));
 
   return (
-    <SafeAreaView style={styles.background}>
+    <SafeAreaView style={styles.background} edges={['top', 'left', 'right']}>
+      <CallBackdrop />
       {active && <StayAwake />}
-      <KeyboardAvoidingView style={styles.background} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
+      <KeyboardAvoidingView style={styles.frame} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustContentInsets={false}
+          contentContainerStyle={[styles.page, { paddingBottom: insets.bottom + spacing.scrollBottom }]}>
           <View style={styles.topBar}>
-            {active ? (
-              <View style={styles.callIdentity}>
-                <Moon size={17} strokeWidth={1.5} color={colors.kintsugi} />
-                <Text style={styles.callIdentityText}>Yume · 夢</Text>
-              </View>
-            ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to Rest" onPress={goToRest}
-                style={({ pressed }) => [styles.back, pressed && styles.dimmed]}>
-                <ArrowLeft size={18} strokeWidth={1.5} color={colors.stone} />
-                <Text style={styles.backText}>Rest</Text>
+            {active ? <View style={styles.topPlaceholder} /> : (
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to Rest" onPress={() => {
+                stopRingtone.current();
+                void goToRest();
+              }} style={({ pressed }) => [styles.iconButton, pressed && styles.dimmed]}>
+                <ArrowLeft size={sizes.navIcon} strokeWidth={1.5} color={colors.washi} />
               </Pressable>
             )}
+            {preview && <Text style={styles.eyebrow}>Call preview</Text>}
             {ringing ? (
               <Pressable accessibilityRole="button" accessibilityLabel={sound ? 'Mute ringtone' : 'Play ringtone'}
                 accessibilityState={{ selected: !sound }} onPress={() => setSound(!sound)}
-                style={({ pressed }) => [styles.soundButton, pressed && styles.dimmed]}>
+                style={({ pressed }) => [styles.iconButton, pressed && styles.dimmed]}>
                 {sound
-                  ? <Volume2 size={17} strokeWidth={1.5} color={colors.stone} />
-                  : <VolumeX size={17} strokeWidth={1.5} color={colors.stone} />}
+                  ? <Volume2 size={sizes.navIcon} strokeWidth={1.5} color={colors.stone} />
+                  : <VolumeX size={sizes.navIcon} strokeWidth={1.5} color={colors.stone} />}
               </Pressable>
-            ) : active ? <Text style={styles.topDetail}>{personaLabel}</Text> : <View style={styles.topPlaceholder} />}
+            ) : <View style={styles.topPlaceholder} />}
           </View>
 
           {active ? (
@@ -286,14 +289,14 @@ export default function WakeCallScreen() {
                 <MoonDial size={moonSize} pulsing={speaking || listening && !call.muted} />
                 <View style={styles.callStatus}>
                   {waiting
-                    ? <ActivityIndicator size={12} color={colors.kintsugi} />
-                    : <View style={[styles.dot, { backgroundColor: call.muted ? colors.kintsugi : speaking ? '#8CA5B3' : '#8BA185' }]} />}
-                  <Text accessibilityLiveRegion="polite" style={styles.callStatusText}>{status}</Text>
+                    ? <ActivityIndicator size={12} color={colors.stone} />
+                    : <View style={styles.dot} />}
+                  <Text accessibilityLiveRegion="polite" style={styles.eyebrow}>{status}</Text>
                 </View>
                 <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.caption}>
                   {call.caption || 'Connecting your call'}
                 </Text>
-                {call.capture === 'microphone' && <CallMeter level={call.level} muted={call.muted} speaking={speaking} />}
+                <CallMeter level={call.level} muted={call.muted || (!speaking && call.capture !== 'microphone')} speaking={speaking} />
                 {!!call.notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{call.notice}</Text>}
               </View>
 
@@ -308,7 +311,7 @@ export default function WakeCallScreen() {
                     placeholderTextColor={colors.stone}
                     accessibilityLabel="What you remember from your dream"
                     style={styles.dreamInput}
-                    selectionColor={colors.kintsugi}
+                    selectionColor={colors.stone}
                   />
                 </View>
               )}
@@ -318,37 +321,34 @@ export default function WakeCallScreen() {
                   setDraft('');
                   void call.sample();
                 }} style={({ pressed }) => [styles.sampleButton, pressed && styles.dimmed]}>
-                  <Sparkles size={15} strokeWidth={1.5} color={colors.kintsugi} />
+                  <Sparkles size={16} strokeWidth={1.5} color={colors.stone} />
                   <Text style={styles.sampleText}>Use sample dream</Text>
                 </Pressable>
               )}
 
               <View style={styles.activeControls}>
-                <View style={styles.sideActions}>
-                  <CallButton label={call.muted ? 'Resume' : 'Mute / Pause'} icon={call.muted ? Mic : MicOff}
+                <View style={styles.ringActions}>
+                  <RingButton label={call.muted ? 'Resume' : 'Mute / Pause'} icon={call.muted ? Mic : MicOff}
                     disabled={!listening || call.capture !== 'microphone'} onPress={() => void call.toggleMute()} />
-                  <CallButton label="No dream today" icon={Check} disabled={saving} onPress={() => void call.checkIn()} />
+                  <RingButton label="End Call & Save" icon={PhoneOff} kind="end"
+                    disabled={saving || call.phase === 'preparing'} onPress={() => void call.end(draft)} />
                 </View>
-                <CallButton label="End Call & Save" icon={PhoneOff} kind="end"
-                  disabled={saving || call.phase === 'preparing'} onPress={() => void call.end(draft)} />
+                <Pressable accessibilityRole="button" onPress={checkIn} disabled={saving}
+                  style={({ pressed }) => [styles.checkIn, pressed && styles.dimmed, saving && styles.disabled]}>
+                  <Text style={styles.checkInText}>No dream today</Text>
+                </Pressable>
               </View>
             </Animated.View>
           ) : (
             <View style={styles.incoming}>
               <View style={styles.incomingHero}>
-                <View style={styles.eyebrowRow}>
-                  <View style={[styles.dot, { backgroundColor: colors.kintsugi }]} />
-                  <Text style={styles.eyebrow}>{snoozed ? 'Wake-up call snoozed' : 'Incoming wake-up call'}</Text>
-                </View>
                 <MoonDial size={moonSize} pulsing={ringing} />
-                <Text accessibilityRole="header" style={styles.caller}>{snoozed ? 'Rest a little longer' : 'Yume · 夢'}</Text>
+                <Text style={styles.eyebrow}>{snoozed ? 'Wake-up call snoozed' : 'Incoming wake-up call'}</Text>
+                <Text accessibilityRole="header" style={styles.caller}>{snoozed ? 'Rest a little longer' : 'Yume'}</Text>
                 <Text style={styles.persona}>{snoozed ? `Your call will return in ${SNOOZE_MINUTES} minutes.` : personaLabel}</Text>
+                {!snoozed && <CallMeter level={0} muted={!sound} speaking={ringing && sound} />}
               </View>
               <View style={styles.incomingControls}>
-                {!snoozed && <View style={styles.toneRow}>
-                  <AudioLines size={14} strokeWidth={1.5} color={colors.stone} />
-                  <Text style={styles.toneLabel}>{ringtone.label}</Text>
-                </View>}
                 {!!snoozeError && <Text accessibilityLiveRegion="polite" style={styles.notice}>{snoozeError}</Text>}
                 <View style={styles.ringActions}>
                   {snoozed ? (
@@ -363,6 +363,12 @@ export default function WakeCallScreen() {
                     </>
                   )}
                 </View>
+                {!snoozed && (
+                  <Pressable accessibilityRole="button" onPress={checkIn} disabled={scheduling}
+                    style={({ pressed }) => [styles.checkIn, pressed && styles.dimmed, scheduling && styles.disabled]}>
+                    <Text style={styles.checkInText}>No dream today</Text>
+                  </Pressable>
+                )}
               </View>
             </View>
           )}
@@ -374,48 +380,38 @@ export default function WakeCallScreen() {
 
 const styles = StyleSheet.create({
   background: { flex: 1, backgroundColor: colors.sumi },
-  page: { flexGrow: 1, width: '100%', maxWidth: 554, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 13, paddingBottom: 28 },
-  topBar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingRight: 12 },
-  backText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.stone },
-  soundButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.hairline, borderRadius: 9, backgroundColor: colors.charcoal },
-  topPlaceholder: { width: 44 },
-  callIdentity: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  callIdentityText: { fontFamily: fonts.serifBold, fontSize: 20, color: colors.washi },
-  topDetail: { fontFamily: fonts.sans, color: colors.stone, fontSize: 12 },
-  incoming: { flex: 1, justifyContent: 'center', paddingTop: 19, paddingBottom: 8, gap: 43 },
-  incomingHero: { alignItems: 'center' },
-  eyebrowRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginBottom: 12 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  eyebrow: { fontFamily: fonts.sansSemiBold, fontSize: 10, textTransform: 'uppercase', letterSpacing: 2, color: colors.kintsugi },
-  caller: { fontFamily: fonts.serif, fontSize: 53, color: colors.washi, lineHeight: 69, textAlign: 'center', letterSpacing: -1, marginTop: 2 },
-  persona: { fontFamily: fonts.sans, color: colors.stone, fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 6 },
-  incomingControls: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: 20 },
-  toneRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
-  toneLabel: { fontFamily: fonts.sansMedium, color: colors.stone, fontSize: 11 },
-  ringActions: { flexDirection: 'row', justifyContent: 'center', gap: 66 },
-  ringButton: { alignItems: 'center', gap: 10, minWidth: 80 },
-  ringButtonCircle: { width: 72, height: 72, borderRadius: 36, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  ringButtonLabel: { fontFamily: fonts.sansSemiBold, color: colors.washi, fontSize: 14 },
-  sideActions: { flexDirection: 'row', gap: 10 },
-  button: { minHeight: 60, flexGrow: 1, flexBasis: 0, borderWidth: 1, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 12, gap: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  buttonText: { flexShrink: 1, textAlign: 'center', fontFamily: fonts.sansSemiBold, color: colors.washi, fontSize: 13, lineHeight: 18 },
-  tintedButtonText: { color: '#F6F0E4' },
-  quietButton: { backgroundColor: colors.charcoal, borderColor: '#3A342D' },
-  answerButton: { backgroundColor: '#52664F', borderColor: '#788F72' },
-  endButton: { backgroundColor: '#9D3E2F', borderColor: '#C4513D' },
-  dimmed: { opacity: 0.54 },
-  connected: { flex: 1, justifyContent: 'center', paddingTop: 17, gap: 14 },
-  activeHero: { alignItems: 'center', minHeight: 222, gap: 7 },
-  callStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 19 },
-  callStatusText: { fontFamily: fonts.sansMedium, color: colors.stone, fontSize: 11, letterSpacing: 1.3, textTransform: 'uppercase' },
-  caption: { fontFamily: fonts.serif, color: colors.washi, fontSize: 30, lineHeight: 41, textAlign: 'center', maxWidth: 417 },
-  meter: { height: 33, gap: 4, flexDirection: 'row', alignItems: 'center' },
-  meterBar: { width: 2, borderRadius: 2 },
-  notice: { fontFamily: fonts.sans, color: colors.kintsugi, fontSize: 12, lineHeight: 18, textAlign: 'center' },
-  activeControls: { gap: 10, width: '100%', maxWidth: 456, alignSelf: 'center' },
-  textForm: { width: '100%', maxWidth: 456, alignSelf: 'center', backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: 1, borderRadius: 11, padding: 8, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  dreamInput: { flex: 1, minHeight: 64, maxHeight: 140, padding: 8, textAlignVertical: 'top', color: colors.washi, fontFamily: fonts.sans, fontSize: 14, lineHeight: 21 },
-  sampleButton: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sampleText: { fontFamily: fonts.sansMedium, color: colors.kintsugi, fontSize: 12 },
+  frame: { flex: 1 },
+  page: { flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing.sm },
+  topBar: { minHeight: sizes.iconButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  iconButton: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center', borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.pill, backgroundColor: colors.charcoal },
+  topPlaceholder: { width: sizes.iconButton },
+  incoming: { flex: 1, justifyContent: 'center', paddingTop: spacing.sm, gap: spacing.section },
+  incomingHero: { alignItems: 'center', gap: spacing.xs },
+  eyebrow: { ...typography.label, color: colors.stone, textAlign: 'center', flexShrink: 1 },
+  caller: { ...typography.display, color: colors.washi, textAlign: 'center' },
+  persona: { ...typography.body, color: colors.stone, textAlign: 'center' },
+  incomingControls: { width: '100%', alignSelf: 'center', gap: spacing.sm },
+  ringActions: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-start', gap: spacing.xl },
+  ringButton: { alignItems: 'center', gap: spacing.sm, flex: 1, maxWidth: 104 },
+  ringButtonCircle: { width: 64, height: 64, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center' },
+  ringButtonLabel: { ...typography.meta, fontFamily: fonts.sansMedium, color: colors.washi, textAlign: 'center' },
+  quietButton: { backgroundColor: colors.ink, borderColor: colors.hairline, borderWidth: stroke.hairline },
+  callAction: { backgroundColor: colors.shu },
+  dimmed: { opacity: opacity.pressed },
+  disabled: { opacity: opacity.disabled },
+  checkIn: { alignSelf: 'center', justifyContent: 'center', minHeight: sizes.iconButton, paddingHorizontal: spacing.md },
+  checkInText: { ...typography.meta, color: colors.stone, textDecorationLine: 'underline' },
+  connected: { flex: 1, justifyContent: 'center', paddingTop: spacing.sm, gap: spacing.md },
+  activeHero: { alignItems: 'center', gap: spacing.sm },
+  callStatus: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  dot: { width: spacing.xs, height: spacing.xs, borderRadius: radii.pill, backgroundColor: colors.stone },
+  caption: { ...typography.screenTitle, color: colors.washi, textAlign: 'center' },
+  meter: { height: spacing.xl, gap: spacing.xs, flexDirection: 'row', alignItems: 'center' },
+  meterBar: { width: 2, borderRadius: radii.pill },
+  notice: { ...typography.meta, color: colors.stone, textAlign: 'center' },
+  activeControls: { gap: spacing.sm, width: '100%', alignSelf: 'center' },
+  textForm: { width: '100%', alignSelf: 'center', backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.panel, padding: spacing.cardGap },
+  dreamInput: { minHeight: 64, maxHeight: 144, padding: spacing.xs, textAlignVertical: 'top', ...typography.body, color: colors.washi },
+  sampleButton: { minHeight: sizes.iconButton, alignSelf: 'center', paddingHorizontal: spacing.cardGap, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  sampleText: { ...typography.meta, color: colors.stone },
 });

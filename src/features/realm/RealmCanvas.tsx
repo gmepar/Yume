@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, clamp, useAnimatedStyle, useReducedMotion, useSharedValue, withDecay, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -7,7 +7,7 @@ import Minus from 'lucide-react-native/icons/minus';
 import Plus from 'lucide-react-native/icons/plus';
 import type { DreamBiome } from '../analysis';
 import { formatEntryDate, getDreamTitle } from '../journal/presentation';
-import { colors, fonts } from '../../theme/tokens';
+import { colors, fonts, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 import { realmHeight, realmWidth, type arrangeRealm, type RealmPin } from './layout';
 import { RealmTopography } from './RealmTopography';
 
@@ -15,6 +15,7 @@ type RealmGroups = ReturnType<typeof arrangeRealm>;
 
 const minZoom = 1;
 const maxZoom = 6;
+const filterHeight = sizes.iconButton + spacing.sm * 2;
 
 function travel(base: number, container: number, zoom: number) {
   'worklet';
@@ -28,7 +29,7 @@ const SealPin = memo(function SealPin({ pin, unit, zoom, onSelect }: {
   onSelect: (id: string) => void;
 }) {
   const diameter = Math.min(pin.spacing * unit * 0.76, 26);
-  const touchSize = Math.min(pin.spacing * unit * 0.96, 44);
+  const touchSize = Math.min(pin.spacing * unit * 0.96, sizes.iconButton);
   // Pins grow more slowly than their separation, so zooming exposes crowded seals.
   const magnification = useAnimatedStyle(() => ({ transform: [{ scale: 1 / Math.sqrt(zoom.value) }] }));
   const top = pin.y * unit - touchSize / 2;
@@ -52,15 +53,18 @@ const SealPin = memo(function SealPin({ pin, unit, zoom, onSelect }: {
   );
 });
 
-export function RealmCanvas({ groups, filter, resetSignal, caption, onSelect }: {
+export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, onSelect }: {
   groups: RealmGroups;
   filter: DreamBiome | 'All';
   resetSignal: number;
   caption: string;
+  filterBar: ReactNode;
   onSelect: (id: string) => void;
 }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const { width: frameWidth, height: frameHeight } = viewport;
+  const { width: frameWidth, height: viewportHeight } = viewport;
+  const frameHeight = Math.max(0, viewportHeight - filterHeight);
+  const centerY = filterHeight + frameHeight / 2;
   const unit = Math.min(frameWidth / realmWidth, frameHeight / realmHeight);
   const mapWidth = realmWidth * unit;
   const mapHeight = realmHeight * unit;
@@ -129,7 +133,7 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, onSelect }: 
       pinchZoom.value = zoom.value;
       // Store the map point under the fingertips before the canvas changes scale.
       anchorX.value = (focalX - frameWidth / 2 - mapX.value) / zoom.value;
-      anchorY.value = (focalY - frameHeight / 2 - mapY.value) / zoom.value;
+      anchorY.value = (focalY - centerY - mapY.value) / zoom.value;
     },
     onUpdate: ({ scale, focalX, focalY }) => {
       'worklet';
@@ -139,7 +143,7 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, onSelect }: 
       const boundY = travel(mapHeight, frameHeight, next);
       zoom.value = next;
       mapX.value = clamp(focalX - frameWidth / 2 - anchorX.value * next, -boundX, boundX);
-      mapY.value = clamp(focalY - frameHeight / 2 - anchorY.value * next, -boundY, boundY);
+      mapY.value = clamp(focalY - centerY - anchorY.value * next, -boundY, boundY);
     },
     onFinalize: () => { 'worklet'; pinchActive.value = false; },
   });
@@ -176,7 +180,7 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, onSelect }: 
                 width: mapWidth,
                 height: mapHeight,
                 left: (frameWidth - mapWidth) / 2,
-                top: (frameHeight - mapHeight) / 2,
+                top: centerY - mapHeight / 2,
               }, camera]}>
                 <View pointerEvents="none" style={StyleSheet.absoluteFill}>
                   <RealmTopography width={mapWidth} height={mapHeight} counts={counts} filter={filter} />
@@ -186,17 +190,18 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, onSelect }: 
             )}
           </View>
         </GestureDetector>
+        <View pointerEvents="box-none" style={styles.filters}>{filterBar}</View>
       </View>
       <View style={styles.console}>
         <Text style={styles.caption}>{caption}</Text>
         <View style={styles.zoomControls}>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom out on Realm" onPress={() => changeZoom(1 / 1.4)}
             style={({ pressed }) => [styles.zoomButton, styles.zoomMinus, pressed && styles.zoomPressed]}>
-            <Minus size={16} color={colors.stone} strokeWidth={1.6} />
+            <Minus size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom in on Realm" onPress={() => changeZoom(1.4)}
             style={({ pressed }) => [styles.zoomButton, pressed && styles.zoomPressed]}>
-            <Plus size={16} color={colors.stone} strokeWidth={1.6} />
+            <Plus size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} />
           </Pressable>
         </View>
       </View>
@@ -205,27 +210,28 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, onSelect }: 
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: '#473B2F', backgroundColor: '#211D18' },
-  viewport: { flex: 1, overflow: 'hidden', backgroundColor: '#211C17' },
+  container: { flex: 1, borderRadius: radii.card, overflow: 'hidden', borderWidth: stroke.hairline, borderColor: colors.hairline, backgroundColor: colors.charcoal },
+  viewport: { flex: 1, overflow: 'hidden', backgroundColor: colors.charcoal },
+  filters: { position: 'absolute', top: spacing.sm, left: 0, right: 0, height: sizes.iconButton },
   scroll: { position: 'absolute' },
   pin: { position: 'absolute', zIndex: 1 },
   pinTarget: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   seal: {
-    borderWidth: 1,
-    borderColor: '#E09072',
-    borderRadius: 4,
-    backgroundColor: '#963E32',
+    borderWidth: stroke.hairline,
+    borderColor: colors.hairline,
+    borderRadius: spacing.xs,
+    backgroundColor: colors.shu,
     alignItems: 'center',
     justifyContent: 'center',
     transform: [{ rotate: '-8deg' }],
   },
-  pendingSeal: { backgroundColor: '#643A32', borderColor: '#AD6A59' },
-  sealPressed: { backgroundColor: colors.shu, borderColor: colors.washi },
-  glyph: { color: colors.washi, fontFamily: 'serif' },
-  console: { borderTopWidth: 1, borderTopColor: '#473B2F', backgroundColor: colors.charcoal, flexDirection: 'row', alignItems: 'center', minHeight: 43 },
-  caption: { color: colors.stone, fontFamily: fonts.sans, fontSize: 11, lineHeight: 15, flex: 1, paddingHorizontal: 12 },
-  zoomControls: { flexDirection: 'row', borderLeftWidth: 1, borderLeftColor: colors.hairline },
-  zoomButton: { width: 43, height: 43, alignItems: 'center', justifyContent: 'center' },
-  zoomMinus: { borderRightWidth: 1, borderRightColor: colors.hairline },
+  pendingSeal: { backgroundColor: colors.ink, borderColor: colors.shuSoft },
+  sealPressed: { backgroundColor: colors.shuSoft },
+  glyph: { color: colors.washi, fontFamily: fonts.serifBold },
+  console: { borderTopWidth: stroke.hairline, borderTopColor: colors.hairline, backgroundColor: colors.charcoal, flexDirection: 'row', alignItems: 'center', minHeight: sizes.iconButton },
+  caption: { ...typography.meta, flex: 1, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.sm },
+  zoomControls: { flexDirection: 'row', borderLeftWidth: stroke.hairline, borderLeftColor: colors.hairline },
+  zoomButton: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center' },
+  zoomMinus: { borderRightWidth: stroke.hairline, borderRightColor: colors.hairline },
   zoomPressed: { backgroundColor: colors.ink },
 });

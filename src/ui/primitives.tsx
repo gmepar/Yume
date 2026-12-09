@@ -1,66 +1,62 @@
 import type { LucideIcon } from 'lucide-react-native';
 import type { PropsWithChildren } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { colors, fonts } from '../theme/tokens';
+import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
 
 export function Page({ children, maxWidth = 1160 }: PropsWithChildren<{ maxWidth?: number }>) {
-  const { width } = useWindowDimensions();
-  const wide = width >= 840;
+  const { bottom } = useSafeAreaInsets();
   return (
-    <ScrollView className="flex-1 bg-sumi" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
-      <View style={[styles.page, { maxWidth, paddingHorizontal: wide ? 32 : 22, paddingTop: wide ? 48 : 29 }]}>{children}</View>
+    <ScrollView style={styles.viewport} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.scroll, { paddingBottom: bottom + spacing.scrollBottom }]}>
+      <View style={[styles.page, { maxWidth }]}>{children}</View>
     </ScrollView>
   );
 }
 
 export function PageTitle({ eyebrow, title, description }: { eyebrow?: string; title: string; description?: string }) {
-  const { width } = useWindowDimensions();
   return (
     <View style={styles.titleBlock}>
-      {eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}
-      <Text accessibilityRole="header" style={[styles.title, width >= 840 ? styles.titleLarge : styles.titleSmall]}>{title}</Text>
-      {description && <Text style={styles.description}>{description}</Text>}
+      {eyebrow && <Text style={typography.label}>{eyebrow}</Text>}
+      <Text accessibilityRole="header" style={typography.screenTitle}>{title}</Text>
+      {description && <Text style={typography.body}>{description}</Text>}
     </View>
   );
 }
 
-export function Surface({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
+export function Surface({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   return <View style={[styles.surface, style]}>{children}</View>;
 }
 
-export function Action({ label, onPress, icon: Icon, disabled, primary = false, style }: {
-  label: string; onPress: () => void; icon?: LucideIcon; disabled?: boolean; primary?: boolean; style?: ViewStyle;
+export function Action({ label, onPress, icon: Icon, disabled, primary = false, ghost = false, style }: {
+  label: string; onPress: () => void; icon?: LucideIcon; disabled?: boolean; primary?: boolean; ghost?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.action, primary ? styles.actionPrimary : styles.actionMuted, disabled && styles.disabled, pressed && styles.pressed, style]}>
-      {Icon && <Icon size={19} color={primary ? '#FFF4E7' : colors.stone} strokeWidth={1.5} />}
+      style={({ pressed }) => [styles.action, primary ? styles.actionPrimary : ghost ? styles.actionGhost : styles.actionMuted, style, disabled && styles.disabled, pressed && styles.pressed]}>
+      {Icon && <Icon size={sizes.navIcon} color={primary ? colors.sumi : colors.stone} strokeWidth={1.5} />}
       <Text style={[styles.actionLabel, primary && styles.actionPrimaryLabel]}>{label}</Text>
     </Pressable>
   );
 }
 
 export const pageText = StyleSheet.create({
-  section: { fontFamily: fonts.serifBold, fontSize: 25, lineHeight: 33, color: colors.washi },
-  body: { fontFamily: fonts.sans, fontSize: 14, lineHeight: 22, color: colors.stone },
-  label: { fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 20, color: colors.washi },
+  section: typography.cardTitle,
+  body: typography.body,
+  label: { ...typography.body, fontFamily: fonts.sansMedium, color: colors.washi },
 });
 
 const styles = StyleSheet.create({
+  viewport: { flex: 1, backgroundColor: colors.sumi },
   scroll: { flexGrow: 1 },
-  page: { width: '100%', alignSelf: 'center', paddingBottom: 48 },
-  titleBlock: { gap: 7, marginBottom: 29 },
-  eyebrow: { fontFamily: fonts.sansSemiBold, color: colors.kintsugi, fontSize: 10.5, lineHeight: 17, letterSpacing: 1.7, textTransform: 'uppercase' },
-  title: { fontFamily: fonts.serif, color: colors.washi, letterSpacing: -1.2 },
-  titleLarge: { fontSize: 59, lineHeight: 72 },
-  titleSmall: { fontSize: 43, lineHeight: 58 },
-  description: { fontFamily: fonts.sans, color: colors.stone, fontSize: 14, lineHeight: 22 },
-  surface: { backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: 1, borderRadius: 12, padding: 20 },
-  action: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 17, borderRadius: 9, borderWidth: 1 },
-  actionPrimary: { backgroundColor: colors.shu, borderColor: '#D36B57' },
-  actionMuted: { backgroundColor: colors.ink, borderColor: '#39342D' },
-  actionLabel: { fontFamily: fonts.sansSemiBold, fontSize: 13, lineHeight: 18, color: colors.washi, textAlign: 'center' },
-  actionPrimaryLabel: { color: '#FFF4E7' },
-  disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.78 },
+  page: { width: '100%', alignSelf: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing.section },
+  titleBlock: { gap: spacing.xs, marginBottom: spacing.section },
+  surface: { backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, padding: spacing.gutter },
+  action: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm, minHeight: sizes.action, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill, borderWidth: stroke.hairline },
+  actionPrimary: { backgroundColor: colors.washi, borderColor: colors.washi },
+  actionMuted: { backgroundColor: colors.ink, borderColor: colors.hairline },
+  actionGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
+  actionLabel: { ...typography.body, flexShrink: 1, fontFamily: fonts.sansSemiBold, color: colors.washi, textAlign: 'center' },
+  actionPrimaryLabel: { color: colors.sumi },
+  disabled: { opacity: opacity.disabled },
+  pressed: { opacity: opacity.pressed },
 });

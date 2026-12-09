@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, PixelRatio, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, type ViewInstance } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatEntryDate, getDreamTitle } from '../features/journal/presentation';
 import type { DreamEntry } from '../store/useYumeStore';
-import { colors, fonts } from '../theme/tokens';
+import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
 import { Share2, X } from '../ui/icons';
-import { Action, pageText } from '../ui/primitives';
+import { Action } from '../ui/primitives';
 import { DreamCover } from './DreamCover';
 
 function postcardQuote(entry: DreamEntry) {
@@ -75,17 +75,18 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={dismiss}>
-      <View style={styles.overlay}>
+    <Modal visible={visible} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={dismiss}>
+      <SafeAreaView style={styles.overlay} edges={['top', 'left', 'right']}>
         <Pressable aria-hidden style={StyleSheet.absoluteFill} onPress={dismiss} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(18, insets.bottom) }]} accessibilityViewIsModal>
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.gutter }]} accessibilityViewIsModal>
           <View style={styles.toolbar}>
-            <Text accessibilityRole="header" style={pageText.section}>Dream postcard</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close postcard" disabled={busy} onPress={dismiss} style={styles.close}>
-              <X color={colors.stone} size={19} strokeWidth={1.5} />
+            <Text accessibilityRole="header" style={[typography.screenTitle, styles.toolbarTitle]}>Dream postcard</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close postcard" disabled={busy} onPress={dismiss}
+              style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+              <X color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />
             </Pressable>
           </View>
-          <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.preview}>
+          <ScrollView bounces={false} style={styles.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.preview}>
             <View
               ref={cardRef}
               collapsable={false}
@@ -96,7 +97,7 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
                 <DreamCover entry={entry} style={styles.art} />
                 <View style={styles.copy}>
                   <Text style={styles.date}>{metadata}</Text>
-                  <Text numberOfLines={3} style={styles.title}>{title}</Text>
+                  <Text style={typography.screenTitle}>{title}</Text>
                   <Text style={styles.quote}>{quote}</Text>
                   {omen && <Text style={styles.omen}>{omen} omen</Text>}
                 </View>
@@ -108,29 +109,31 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
               </View>
             </View>
           </ScrollView>
-          {notice ? <Text accessibilityLiveRegion="polite" style={pageText.body}>{notice}</Text> : null}
+          {notice ? <Text accessibilityLiveRegion="polite" style={typography.body}>{notice}</Text> : null}
           <Action icon={Share2} primary label={busy ? 'Preparing postcard…' : 'Share postcard'} disabled={busy} onPress={() => void shareCard()} />
         </View>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#12100ECC' },
-  sheet: { alignSelf: 'center', width: '100%', maxWidth: 460, maxHeight: '92%', backgroundColor: colors.charcoal, borderTopWidth: 1, borderColor: '#4A4034', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 18, paddingTop: 12, gap: 12 },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  close: { minWidth: 44, minHeight: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.ink },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim },
+  sheet: { alignSelf: 'center', width: '100%', maxWidth: 480, maxHeight: '96%', backgroundColor: colors.charcoal, borderTopWidth: stroke.hairline, borderColor: colors.hairline, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, gap: spacing.md },
+  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.cardGap },
+  toolbarTitle: { flexShrink: 1 },
+  close: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.ink },
+  pressed: { opacity: opacity.pressed },
+  scroll: { flexGrow: 0, flexShrink: 1 },
   preview: { alignItems: 'center' },
-  postcard: { width: '100%', maxWidth: 385, backgroundColor: '#1B1815', padding: 10, borderWidth: 1, borderColor: '#65513A', borderRadius: 12 },
-  frame: { borderColor: '#5B4731', borderWidth: StyleSheet.hairlineWidth, borderRadius: 5, overflow: 'hidden' },
-  art: { aspectRatio: 1.42 },
-  copy: { alignItems: 'flex-start', paddingHorizontal: 19, paddingTop: 19, gap: 10 },
-  date: { color: '#C7A774', fontFamily: fonts.sansMedium, fontSize: 10, letterSpacing: 0.7 },
-  title: { color: colors.washi, fontFamily: fonts.serif, fontSize: 30, lineHeight: 39 },
-  quote: { color: '#C7B8A4', fontFamily: fonts.sans, fontSize: 13, lineHeight: 21 },
-  omen: { marginTop: 3, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 6, transform: [{ rotate: '-3deg' }], borderColor: colors.shu, borderWidth: 1, borderRadius: 3, color: '#E58C78', backgroundColor: '#37231E', fontFamily: fonts.sansSemiBold, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.6 },
-  footer: { paddingHorizontal: 19, paddingVertical: 17, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  rule: { height: StyleSheet.hairlineWidth, flex: 1, backgroundColor: '#675437' },
-  signature: { color: '#DEBF8C', fontFamily: fonts.serifBold, fontSize: 15 },
+  postcard: { width: '100%', maxWidth: 400, backgroundColor: colors.sumi, padding: spacing.sm, borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.card },
+  frame: { borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.panel, overflow: 'hidden' },
+  art: { aspectRatio: 16 / 10 },
+  copy: { alignItems: 'flex-start', paddingHorizontal: spacing.gutter, paddingTop: spacing.gutter, gap: spacing.sm },
+  date: { ...typography.label, ...typography.tabular },
+  quote: typography.body,
+  omen: { ...typography.label, marginTop: spacing.xs, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.xs, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.pill, color: colors.shuSoft, backgroundColor: colors.shuWash },
+  footer: { paddingHorizontal: spacing.gutter, paddingVertical: spacing.gutter, flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
+  rule: { height: stroke.hairline, flex: 1, backgroundColor: colors.hairline },
+  signature: { ...typography.meta, color: colors.stone, fontFamily: fonts.serifBold },
 });

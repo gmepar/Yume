@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import { colors, fonts } from '../../theme/tokens';
+import { colors, fonts, opacity, radii, spacing, stroke, typography } from '../../theme/tokens';
 import { RefreshCw } from '../../ui/icons';
 import { HanafudaMotif, KintsugiCracks } from './HanafudaMotif';
 import { getSymbolTier, type SymbolCard } from './symbolDeck';
@@ -10,20 +10,17 @@ function CardFront({ card, count }: { card: SymbolCard; count: number }) {
   const locked = count === 0;
   const tier = getSymbolTier(count);
   return (
-    <View style={[styles.front, locked && styles.lockedFace, tier.name === 'Kintsugi' && styles.goldEdge]}>
+    <View style={styles.front}>
       <View style={styles.artwork}>
         <HanafudaMotif id={card.id} locked={locked} />
       </View>
       <View style={styles.frontBody}>
         <Text style={[styles.cardTitle, locked && styles.lockedTitle]}>{card.label}</Text>
-        {locked ? <Text style={styles.lockedHint}>Find this symbol in a dream</Text> : (
-          <>
-            <View style={styles.frontMeta}>
-              <Text style={[styles.tierText, tier.name === 'Gin' && styles.silverText, tier.name === 'Kintsugi' && styles.goldText]}>{tier.name}</Text>
-              <Text style={styles.mutedText}>{count}×</Text>
-            </View>
-            <View style={styles.flipHint}><RefreshCw size={13} color={colors.stone} strokeWidth={1.5} /><Text style={styles.mutedText}>View meanings</Text></View>
-          </>
+        {locked ? <Text style={styles.small}>Find in a dream</Text> : (
+          <View style={styles.tierRow}>
+            <Text style={[styles.small, tier.name === 'Kintsugi' && styles.goldText]}>{tier.name} · {count}×</Text>
+            <RefreshCw size={14} color={colors.stone} strokeWidth={1.5} />
+          </View>
         )}
       </View>
       {tier.name === 'Kintsugi' && <View pointerEvents="none" style={StyleSheet.absoluteFill}><KintsugiCracks /></View>}
@@ -31,7 +28,7 @@ function CardFront({ card, count }: { card: SymbolCard; count: number }) {
   );
 }
 
-export function HanafudaCard({ card, count }: { card: SymbolCard; count: number }) {
+export function HanafudaCard({ card, count, width }: { card: SymbolCard; count: number; width: number }) {
   const [flipped, setFlipped] = useState(false);
   const rotation = useSharedValue(0);
   const reducedMotion = useReducedMotion();
@@ -46,7 +43,7 @@ export function HanafudaCard({ card, count }: { card: SymbolCard; count: number 
 
   if (count === 0) {
     return (
-      <View accessible accessibilityLabel={`${card.label}. Locked. Appears after one dream with this symbol.`} style={styles.card}>
+      <View accessible accessibilityLabel={`${card.label}. Locked. Appears after one dream with this symbol.`} style={[styles.card, { width }]}>
         <CardFront card={card} count={count} />
       </View>
     );
@@ -75,25 +72,27 @@ export function HanafudaCard({ card, count }: { card: SymbolCard; count: number 
       accessibilityHint={flipped ? 'Return to the illustrated side' : 'Reveal the card’s meanings and progress'}
       accessibilityState={{ expanded: flipped }}
       onPress={flip}
-      style={styles.card}
+      style={({ pressed }) => [styles.card, { width }, tier.name === 'Kintsugi' && styles.goldEdge, pressed && styles.pressed]}
     >
-      <Animated.View style={[styles.back, tier.name === 'Kintsugi' && styles.goldEdge, backStyle]}>
-        <View style={styles.backHeading}>
-          <Text style={styles.backTitle}>{card.label}</Text>
-          <Text style={[styles.tierText, tier.name === 'Gin' && styles.silverText, tier.name === 'Kintsugi' && styles.goldText]}>{tier.name} · {count}×</Text>
+      <Animated.View pointerEvents={flipped ? 'auto' : 'none'} style={[styles.back, backStyle]}>
+        <View style={styles.tierRow}>
+          <Text style={[styles.cardTitle, tier.name === 'Kintsugi' && styles.goldText]}>{tier.name}</Text>
+          <RefreshCw size={14} color={colors.stone} strokeWidth={1.5} />
         </View>
         <View style={styles.progress}>
           <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }, tier.name === 'Kintsugi' && styles.goldFill]} /></View>
-          <Text style={styles.mutedText}>{progressLabel}</Text>
+          <Text style={styles.small}>{progressLabel}</Text>
         </View>
-        <View style={styles.reading}>
-          <Text style={[styles.readingLabel, styles.psychologyLabel]}>Psychology</Text>
-          <Text style={styles.readingText}>{card.psychology}</Text>
-        </View>
-        <View style={styles.reading}>
-          <Text style={styles.readingLabel}>Folklore</Text>
-          <Text style={styles.readingText}>{card.folklore}</Text>
-        </View>
+        <ScrollView nestedScrollEnabled style={styles.readings} contentContainerStyle={styles.readingContent}>
+          <View style={styles.reading}>
+            <Text style={styles.readingLabel}>Psychology</Text>
+            <Text style={styles.readingText}>{card.psychology}</Text>
+          </View>
+          <View style={styles.reading}>
+            <Text style={styles.readingLabel}>Folklore</Text>
+            <Text style={styles.readingText}>{card.folklore}</Text>
+          </View>
+        </ScrollView>
         {tier.name === 'Kintsugi' && <View pointerEvents="none" style={StyleSheet.absoluteFill}><KintsugiCracks /></View>}
       </Animated.View>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, frontStyle]}>
@@ -104,30 +103,25 @@ export function HanafudaCard({ card, count }: { card: SymbolCard; count: number 
 }
 
 const styles = StyleSheet.create({
-  card: { flex: 1, minWidth: 0, minHeight: 286 },
-  front: { flex: 1, padding: 7, backgroundColor: colors.charcoal, borderRadius: 11, borderColor: '#514339', borderWidth: 1, overflow: 'hidden' },
-  lockedFace: { borderColor: colors.hairline },
-  goldEdge: { borderColor: '#9D7D48' },
-  artwork: { flex: 1, minHeight: 146, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.ink },
-  frontBody: { minHeight: 89, gap: 5, padding: 7, paddingTop: 9 },
-  cardTitle: { color: colors.washi, fontFamily: fonts.serifBold, fontSize: 20, lineHeight: 25 },
-  lockedTitle: { color: '#ADA193' },
-  lockedHint: { fontFamily: fonts.sans, fontSize: 11, lineHeight: 17, color: colors.stone },
-  frontMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
-  tierText: { color: '#DAA189', fontFamily: fonts.sansSemiBold, fontSize: 10, lineHeight: 14, letterSpacing: 0.75, textTransform: 'uppercase' },
-  silverText: { color: '#C2C8CA' },
-  goldText: { color: '#DDB975' },
-  mutedText: { color: colors.stone, fontFamily: fonts.sansMedium, fontSize: 10.5, lineHeight: 15 },
-  flipHint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
-  back: { flex: 1, justifyContent: 'center', gap: 11, padding: 12, backgroundColor: colors.charcoal, borderColor: '#514339', borderWidth: 1, borderRadius: 11, overflow: 'hidden' },
-  backHeading: { gap: 3 },
-  backTitle: { color: colors.washi, fontFamily: fonts.serifBold, fontSize: 21, lineHeight: 26 },
-  progress: { gap: 4 },
-  track: { height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: '#3C322B' },
-  fill: { height: '100%', borderRadius: 2, backgroundColor: '#B5614E' },
+  card: { aspectRatio: 2 / 3, borderRadius: radii.card, borderWidth: stroke.hairline, borderColor: colors.hairline, overflow: 'hidden' },
+  front: { flex: 1, backgroundColor: colors.charcoal },
+  goldEdge: { borderColor: colors.goldWash },
+  artwork: { flex: 1, overflow: 'hidden', backgroundColor: colors.ink },
+  frontBody: { gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.cardGap },
+  cardTitle: { ...typography.cardTitle, fontFamily: fonts.sansSemiBold },
+  lockedTitle: { color: colors.stone },
+  tierRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
+  goldText: { color: colors.kintsugi },
+  small: { ...typography.meta, ...typography.tabular, color: colors.stone, flexShrink: 1 },
+  pressed: { opacity: opacity.pressed },
+  back: { flex: 1, gap: spacing.sm, padding: spacing.cardGap, backgroundColor: colors.charcoal },
+  progress: { gap: spacing.xs },
+  track: { height: 3, borderRadius: radii.pill, overflow: 'hidden', backgroundColor: colors.ink },
+  fill: { height: '100%', borderRadius: radii.pill, backgroundColor: colors.stone },
   goldFill: { backgroundColor: colors.kintsugi },
-  reading: { gap: 2, paddingTop: 6, borderTopColor: colors.hairline, borderTopWidth: StyleSheet.hairlineWidth },
-  readingLabel: { color: '#D3AD71', fontFamily: fonts.sansSemiBold, fontSize: 10, lineHeight: 15, letterSpacing: 0.8, textTransform: 'uppercase' },
-  psychologyLabel: { color: '#8CA3AF' },
-  readingText: { color: '#D6CCBA', fontFamily: fonts.sans, fontSize: 11, lineHeight: 16 },
+  readings: { flex: 1, borderTopColor: colors.hairline, borderTopWidth: stroke.hairline },
+  readingContent: { gap: spacing.sm, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  reading: { gap: spacing.xs },
+  readingLabel: { ...typography.label, color: colors.washi },
+  readingText: { ...typography.meta, color: colors.stone },
 });

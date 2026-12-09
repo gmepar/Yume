@@ -1,35 +1,36 @@
 import { useAudioPlayer } from 'expo-audio';
-import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, Play, Square } from '../../src/ui/icons';
+import { ChevronDown, ChevronUp, CircleAlert, Play, Square } from '../../src/ui/icons';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
-  cancelWakeAlarm,
   getAndroidWakeAlarmAccess,
   openAndroidWakeAlarmSettings,
   ringtonePresets,
-  scheduleWakeAlarm,
   type RingtoneId,
 } from '../../src/features/alarm/schedule';
+import { saveWakeAlarm } from '../../src/features/alarm/saveWakeAlarm';
+import { WeekdayPills } from '../../src/features/alarm/WeekdayPills';
 import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts } from '../../src/theme/tokens';
-import { Action, Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
+import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { Action, Page, PageTitle, pageText } from '../../src/ui/primitives';
 
-const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const pad = (value: number) => String(value).padStart(2, '0');
 
-function TimeField({ label, max, value, onChange }: { label: string; max: number; value: string; onChange: (value: string) => void }) {
+function TimeField({ label, max, value, onChange, disabled }: {
+  label: string; max: number; value: string; onChange: (value: string) => void; disabled: boolean;
+}) {
   const step = (direction: number) => onChange(pad(((Number(value) || 0) + direction + max + 1) % (max + 1)));
   return (
     <View style={styles.timeField}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Increase ${label.toLowerCase()}`} onPress={() => step(1)}
+      <Pressable accessibilityRole="button" accessibilityLabel={`Increase ${label.toLowerCase()}`} disabled={disabled} onPress={() => step(1)}
         style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
         <ChevronUp size={20} color={colors.stone} strokeWidth={1.5} />
       </Pressable>
-      <TextInput accessibilityLabel={label} keyboardType="number-pad" selectTextOnFocus maxLength={2} value={value}
+      <TextInput accessibilityLabel={label} keyboardType="number-pad" selectTextOnFocus maxLength={2} maxFontSizeMultiplier={1.5} value={value} editable={!disabled}
         onChangeText={(text) => onChange(text.replace(/\D/g, ''))}
         onBlur={() => { if (value !== '' && Number(value) <= max) onChange(pad(Number(value))); }}
         style={styles.timeInput} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${label.toLowerCase()}`} onPress={() => step(-1)}
+      <Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${label.toLowerCase()}`} disabled={disabled} onPress={() => step(-1)}
         style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
         <ChevronDown size={20} color={colors.stone} strokeWidth={1.5} />
       </Pressable>
@@ -41,8 +42,6 @@ function TimeField({ label, max, value, onChange }: { label: string; max: number
 export default function AlarmScreen() {
   const savedAlarm = useYumeStore((state) => state.alarm);
   const hydrated = useYumeStore((state) => state.hydrated);
-  const setAlarm = useYumeStore((state) => state.setAlarm);
-  const { width } = useWindowDimensions();
   const [enabled, setEnabled] = useState(savedAlarm.enabled);
   const [hour, setHour] = useState(pad(savedAlarm.hour));
   const [minute, setMinute] = useState(pad(savedAlarm.minute));
@@ -114,14 +113,10 @@ export default function AlarmScreen() {
 
     busy.current = true;
     setSaving(true);
-    let notificationIds: string[] = [];
     try {
-      if (enabled) notificationIds = await scheduleWakeAlarm({ hour: wakeHour, minute: wakeMinute, weekdays, ringtone });
-      await cancelWakeAlarm(savedAlarm.notificationIds);
-      setAlarm({ enabled, hour: wakeHour, minute: wakeMinute, weekdays, ringtone, notificationIds });
+      await saveWakeAlarm({ enabled, hour: wakeHour, minute: wakeMinute, weekdays, ringtone });
       setMessage(enabled ? 'Wake-up alarm saved.' : 'Alarm is off.');
     } catch (failure) {
-      await cancelWakeAlarm(notificationIds).catch(() => {});
       setError(failure instanceof Error ? failure.message : 'Yume could not save the alarm. Try again.');
     } finally {
       busy.current = false;
@@ -130,58 +125,38 @@ export default function AlarmScreen() {
   }
 
   return (
-    <Page>
-      <PageTitle title="Wake-up alarm" description="Choose when Yume calls and the sound you’ll wake to." />
-      <View style={[styles.layout, width >= 870 && styles.layoutWide]}>
-        <Surface style={styles.panel}>
+    <Page maxWidth={480}>
+      <PageTitle title="Wake-up alarm" description="Set your wake time and choose a ringtone." />
+      <View style={styles.layout}>
+        <View style={styles.panel}>
           <View style={styles.switchRow}>
-            <View style={styles.switchText}>
-              <Text style={pageText.section}>Recurring alarm</Text>
-              <Text style={pageText.body}>Stay in a gentle rhythm.</Text>
-            </View>
-            <Switch accessibilityLabel="Recurring alarm" value={enabled} onValueChange={setEnabled}
-              trackColor={{ false: '#444037', true: '#8F483A' }} thumbColor={colors.washi} ios_backgroundColor="#444037" />
+            <Text style={pageText.section}>Recurring alarm</Text>
+            <Switch accessibilityLabel="Recurring alarm" value={enabled} disabled={saving} onValueChange={setEnabled}
+              trackColor={{ false: colors.ink, true: colors.stone }} thumbColor={colors.washi} ios_backgroundColor={colors.ink} />
           </View>
           <View style={styles.clock}>
-            <TimeField label="Hours" max={23} value={hour} onChange={setHour} />
-            <Text style={styles.colon}>:</Text>
-            <TimeField label="Minutes" max={59} value={minute} onChange={setMinute} />
+            <TimeField label="Hours" max={23} value={hour} onChange={setHour} disabled={saving} />
+            <Text accessibilityElementsHidden importantForAccessibility="no" maxFontSizeMultiplier={1.5} style={styles.colon}>:</Text>
+            <TimeField label="Minutes" max={59} value={minute} onChange={setMinute} disabled={saving} />
           </View>
-          <View style={styles.repeat}>
-            <Text style={pageText.label}>Repeat on</Text>
-            <View style={styles.week}>
-              {days.map((day, index) => {
-                const checked = weekdays.includes(index);
-                return (
-                  <Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={day} accessibilityState={{ checked }}
-                    onPress={() => setWeekdays((value) => value.includes(index) ? value.filter((item) => item !== index) : [...value, index])}
-                    style={({ pressed }) => [styles.weekDay, checked && styles.checkedDay, pressed && styles.pressed]}>
-                    <Text style={[styles.weekLabel, checked && styles.checkedLabel]}>{day.slice(0, 2)}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+          <View>
+            <Text style={styles.fieldLabel}>Repeat on</Text>
+            <WeekdayPills value={weekdays} disabled={saving} onChange={setWeekdays} />
           </View>
-          <Action icon={AlarmClock} label={saving ? 'Saving alarm…' : 'Save alarm'} onPress={() => void save()} disabled={saving || !hydrated} primary />
-          {error ? <Text accessibilityRole="alert" style={[pageText.body, styles.error]}>{error}</Text> : null}
-          {message ? <Text accessibilityLiveRegion="polite" style={[pageText.body, styles.success]}>{message}</Text> : null}
-        </Surface>
+        </View>
 
-        <Surface style={styles.panel}>
-          <View style={styles.ringtoneHeading}>
-            <Text style={pageText.section}>Ringtone</Text>
-            <Text style={pageText.body}>Preview a sound before saving your alarm.</Text>
-          </View>
+        <View style={styles.panel}>
+          <Text accessibilityRole="header" style={pageText.section}>Ringtone</Text>
           <View style={styles.ringtoneList}>
             {ringtonePresets.map((preset) => {
               const selected = ringtone === preset.id;
               const isPlaying = playing === preset.id;
               const Icon = isPlaying ? Square : Play;
               return (
-                <View key={preset.id} style={[styles.ringtone, selected && styles.selectedTone]}>
-                  <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }} onPress={() => setRingtone(preset.id)}
+                <View key={preset.id} style={styles.ringtone}>
+                  <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: saving }} disabled={saving} onPress={() => setRingtone(preset.id)}
                     style={({ pressed }) => [styles.ringtoneChoice, pressed && styles.pressed]}>
-                    <View style={[styles.radio, selected && styles.selectedRadio]}>{selected ? <Check color="#F7D0BC" size={12} strokeWidth={1.8} /> : null}</View>
+                    <View style={[styles.radio, selected && styles.selectedRadio]}>{selected && <View style={styles.radioDot} />}</View>
                     <View style={styles.ringtoneCopy}>
                       <Text style={pageText.label}>{preset.label}</Text>
                       <Text style={styles.ringtoneHint}>{preset.description}</Text>
@@ -189,7 +164,7 @@ export default function AlarmScreen() {
                   </Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={`${isPlaying ? 'Stop' : 'Preview'} ${preset.label}`}
                     onPress={() => preview(preset)} style={({ pressed }) => [styles.play, pressed && styles.pressed]}>
-                    <Icon color={isPlaying ? '#E99882' : colors.stone} size={17} strokeWidth={1.5} />
+                    <Icon color={isPlaying ? colors.washi : colors.stone} size={17} strokeWidth={1.5} />
                   </Pressable>
                 </View>
               );
@@ -197,50 +172,47 @@ export default function AlarmScreen() {
           </View>
           {androidAccess?.exact === false && (
             <Pressable accessibilityRole="link" onPress={() => void openAndroidWakeAlarmSettings('exact')}
-              style={styles.notice}><CircleAlert size={17} color={colors.kintsugi} strokeWidth={1.5} /><Text style={[styles.noticeText, styles.noticeLink]}>Open Alarms & reminders settings for precise wake times.</Text></Pressable>
+              style={styles.notice}><CircleAlert size={17} color={colors.stone} strokeWidth={1.5} /><Text style={styles.noticeLink}>Open Alarms & reminders settings for precise wake times.</Text></Pressable>
           )}
           {androidAccess?.fullScreen === false && (
             <Pressable accessibilityRole="link" onPress={() => void openAndroidWakeAlarmSettings('fullScreen')}
-              style={styles.notice}><CircleAlert size={17} color={colors.kintsugi} strokeWidth={1.5} /><Text style={[styles.noticeText, styles.noticeLink]}>Allow full-screen alerts to see the call on the lock screen.</Text></Pressable>
+              style={styles.notice}><CircleAlert size={17} color={colors.stone} strokeWidth={1.5} /><Text style={styles.noticeLink}>Allow full-screen alerts to see the call on the lock screen.</Text></Pressable>
           )}
-        </Surface>
+        </View>
+
+        <View style={styles.savePanel}>
+          <Action label={saving ? 'Saving alarm…' : 'Save alarm'} onPress={() => void save()} disabled={saving || !hydrated} primary />
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
+        </View>
       </View>
     </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  layout: { gap: 15 },
-  layoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
-  panel: { flex: 1, gap: 19 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 13, justifyContent: 'space-between' },
-  switchText: { flex: 1, gap: 2 },
-  clock: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, paddingVertical: 10, backgroundColor: colors.sumi, borderRadius: 10, borderWidth: 1, borderColor: colors.hairline },
-  timeField: { alignItems: 'center' },
-  step: { alignItems: 'center', justifyContent: 'center', borderRadius: 8, minWidth: 53, minHeight: 39 },
-  colon: { fontFamily: fonts.serif, fontSize: 48, color: colors.stone, lineHeight: 62, marginBottom: 20 },
-  timeInput: { fontFamily: fonts.serif, fontSize: 54, lineHeight: 63, padding: 0, color: colors.washi, minWidth: 81, textAlign: 'center' },
-  fieldLabel: { fontFamily: fonts.sans, color: colors.stone, fontSize: 11, lineHeight: 17 },
-  repeat: { gap: 9 },
-  week: { flexDirection: 'row', justifyContent: 'space-between', gap: 4 },
-  weekDay: { flex: 1, minHeight: 42, borderRadius: 8, borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  checkedDay: { borderColor: '#85493B', backgroundColor: '#492D26' },
-  weekLabel: { fontFamily: fonts.sansMedium, color: colors.stone, fontSize: 11 },
-  checkedLabel: { color: '#F1BCAC' },
-  ringtoneHeading: { gap: 3 },
-  ringtoneList: { gap: 7 },
-  ringtone: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 5, backgroundColor: colors.sumi, borderRadius: 8, borderWidth: 1, borderColor: colors.hairline },
-  selectedTone: { backgroundColor: '#31241F', borderColor: '#603D32' },
-  ringtoneChoice: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 52, paddingVertical: 8, paddingLeft: 10 },
+  layout: { gap: spacing.section },
+  panel: { gap: spacing.cardGap },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap, justifyContent: 'space-between', minHeight: sizes.iconButton },
+  clock: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.cardGap, paddingVertical: spacing.sm, backgroundColor: colors.charcoal, borderRadius: radii.panel, borderWidth: stroke.hairline, borderColor: colors.hairline },
+  timeField: { alignItems: 'center', width: sizes.action * 2, maxWidth: '35%' },
+  step: { alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, width: sizes.iconButton, height: sizes.iconButton },
+  colon: { ...typography.display, fontFamily: fonts.serif, color: colors.stone, marginBottom: spacing.gutter },
+  timeInput: { ...typography.display, ...typography.tabular, fontFamily: fonts.serif, width: '100%', padding: 0, color: colors.washi, textAlign: 'center', includeFontPadding: false },
+  fieldLabel: { ...typography.label, color: colors.stone },
+  ringtoneList: { borderTopWidth: stroke.hairline, borderColor: colors.hairline },
+  ringtone: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: stroke.hairline, borderColor: colors.hairline },
+  ringtoneChoice: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap, minHeight: sizes.action, paddingVertical: spacing.cardGap },
   ringtoneCopy: { flex: 1 },
-  ringtoneHint: { fontFamily: fonts.sans, color: colors.stone, fontSize: 11, lineHeight: 16 },
-  radio: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: '#685E52' },
-  selectedRadio: { backgroundColor: '#783B31', borderColor: '#A65543' },
-  play: { width: 43, minHeight: 43, alignItems: 'center', justifyContent: 'center' },
-  notice: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  noticeText: { flex: 1, fontFamily: fonts.sans, color: colors.stone, fontSize: 12, lineHeight: 18 },
-  noticeLink: { textDecorationLine: 'underline' },
-  error: { color: '#F0A190' },
-  success: { color: '#B4C8AA' },
-  pressed: { opacity: 0.7 },
+  ringtoneHint: { ...typography.meta, color: colors.stone },
+  radio: { width: spacing.md, height: spacing.md, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.stone },
+  selectedRadio: { borderColor: colors.washi },
+  radioDot: { width: spacing.xs, height: spacing.xs, borderRadius: radii.pill, backgroundColor: colors.washi },
+  play: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, backgroundColor: colors.charcoal, alignItems: 'center', justifyContent: 'center' },
+  notice: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', minHeight: sizes.iconButton },
+  noticeLink: { ...typography.meta, flex: 1, color: colors.stone, textDecorationLine: 'underline' },
+  savePanel: { gap: spacing.sm },
+  error: { ...typography.body, color: colors.shuSoft },
+  success: { ...typography.body, color: colors.stone },
+  pressed: { opacity: opacity.pressed },
 });

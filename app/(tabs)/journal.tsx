@@ -1,47 +1,41 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DreamCover } from '../../src/components/DreamCover';
 import { UkiyoCoverArt } from '../../src/components/UkiyoCoverArt';
 import { entryStatusLabel, formatEntryDate, getDreamTitle, groupEntriesByMonth } from '../../src/features/journal/presentation';
 import { type DreamEntry, useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts } from '../../src/theme/tokens';
-import { ChevronRight, Clock3, Moon, NotebookPen, Phone } from '../../src/ui/icons';
+import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { ChevronRight, Moon, Phone } from '../../src/ui/icons';
 import { Action, PageTitle } from '../../src/ui/primitives';
 
 function EntryCard({ entry, onOpen }: { entry: DreamEntry; onOpen: () => void }) {
   const title = getDreamTitle(entry);
   const date = formatEntryDate(entry);
   const checkIn = entry.status === 'check-in';
+  const metadataNote = entry.analysis?.map_biome ?? (entry.status === 'complete' || checkIn ? null : entryStatusLabel[entry.status]);
+  const excerpt = checkIn ? 'No dream recalled' : entry.analysis?.summary ?? entry.transcript;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${date}${entry.demo ? ', sample entry' : ''}`}
+      accessibilityLabel={[title, date, metadataNote, checkIn && excerpt, entry.demo && 'Sample entry'].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
     >
-      {!checkIn && <DreamCover entry={entry} style={styles.entryArtwork} />}
+      {!checkIn && <DreamCover entry={entry} scrim style={styles.entryArtwork} />}
       <View style={styles.entryRow}>
-        {checkIn && <View style={styles.entryIcon}><Moon color={colors.stone} size={21} strokeWidth={1.5} /></View>}
+        {checkIn && <View style={styles.entryIcon}><Moon color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>}
         <View style={styles.entryBody}>
           <View style={styles.metadata}>
             <Text style={styles.metaText}>{date}</Text>
-            {entry.analysis?.map_biome && <Text style={styles.metaText}>· {entry.analysis.map_biome}</Text>}
-            {entry.demo && <Text style={styles.sampleText}>· Sample</Text>}
-            {entry.reflection && <Text style={styles.sampleText}>· Reflected</Text>}
+            {metadataNote && <Text style={styles.metaText}>· {metadataNote}</Text>}
           </View>
-          <Text style={styles.entryTitle}>{title}</Text>
-          {entry.analysis?.summary && <Text numberOfLines={2} style={styles.entryDescription}>{entry.analysis.summary}</Text>}
-          {entry.status === 'check-in' && <Text style={styles.entryDescription}>No dream recalled</Text>}
-          {entry.status !== 'complete' && entry.status !== 'check-in' && (
-            <View style={styles.entryStatus}>
-              <Clock3 color={colors.kintsugi} size={12} strokeWidth={1.5} />
-              <Text style={styles.entryStatusText}>{entryStatusLabel[entry.status]}</Text>
-            </View>
-          )}
+          <Text numberOfLines={2} style={styles.entryTitle}>{title}</Text>
+          {excerpt ? <Text numberOfLines={2} style={styles.entryDescription}>{excerpt}</Text> : null}
         </View>
-        <ChevronRight color={colors.stone} size={19} strokeWidth={1.5} />
+        <ChevronRight color={colors.muted} size={sizes.navIcon} strokeWidth={1.5} />
       </View>
     </Pressable>
   );
@@ -49,8 +43,7 @@ function EntryCard({ entry, onOpen }: { entry: DreamEntry; onOpen: () => void })
 
 export default function JournalScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const wide = width >= 690;
+  const insets = useSafeAreaInsets();
   const entries = useYumeStore((state) => state.entries);
   const hydrated = useYumeStore((state) => state.hydrated);
   const loadExamples = useYumeStore((state) => state.loadExamples);
@@ -62,9 +55,9 @@ export default function JournalScreen() {
       sections={months}
       keyExtractor={(entry) => entry.id}
       stickySectionHeadersEnabled={false}
-      contentContainerStyle={[styles.listContent, wide && styles.listWide]}
+      contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + spacing.scrollBottom }]}
       initialNumToRender={5}
-      ListHeaderComponent={<PageTitle title="Dream journal" description="Your dreams, reflections, and morning check-ins." />}
+      ListHeaderComponent={<PageTitle title="Dream journal" />}
       renderSectionHeader={({ section }) => (
         <View style={styles.monthHeader}>
           <Text accessibilityRole="header" style={styles.monthLabel}>{section.title}</Text>
@@ -76,20 +69,19 @@ export default function JournalScreen() {
       )}
       ListEmptyComponent={!hydrated ? (
         <View style={styles.loading} accessibilityLabel="Loading journal" accessibilityRole="progressbar">
-          <ActivityIndicator color={colors.kintsugi} />
+          <ActivityIndicator color={colors.stone} />
         </View>
       ) : (
-        <View style={[styles.empty, wide && styles.emptyWide]}>
-          <View style={[styles.emptyIllustration, wide && styles.emptyIllustrationWide]}>
+        <View style={styles.empty}>
+          <View style={styles.emptyIllustration}>
             <UkiyoCoverArt id="journal-cover" map_biome="Ocean" mood_score={8} style={styles.emptyArtwork} />
           </View>
-          <View style={[styles.emptyBody, wide && styles.emptyBodyWide]}>
-            <NotebookPen color={colors.kintsugi} size={23} strokeWidth={1.5} />
+          <View style={styles.emptyBody}>
             <Text accessibilityRole="header" style={styles.emptyTitle}>No entries yet</Text>
             <Text style={styles.emptyDescription}>Answer a wake-up call to record a dream or check in for the morning.</Text>
             <Action
               icon={Phone}
-              label="Test Incoming Call"
+              label="Preview Morning Call"
               primary
               onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })}
             />
@@ -109,41 +101,34 @@ export default function JournalScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center', backgroundColor: colors.sumi },
-  listContent: { paddingHorizontal: 22, paddingTop: 28, paddingBottom: 44 },
-  listWide: { paddingHorizontal: 28, paddingTop: 42 },
+  list: { flex: 1, width: '100%', maxWidth: 680, alignSelf: 'center', backgroundColor: colors.sumi },
+  listContent: { paddingHorizontal: spacing.gutter, paddingTop: spacing.section },
   loading: { minHeight: 120, alignItems: 'center', justifyContent: 'center' },
   empty: {
     backgroundColor: colors.charcoal,
     borderColor: colors.hairline,
-    borderWidth: 1,
-    borderRadius: 12,
+    borderWidth: stroke.hairline,
+    borderRadius: radii.card,
     overflow: 'hidden',
   },
-  emptyWide: { flexDirection: 'row' },
-  emptyIllustration: { width: '100%', height: 152, overflow: 'hidden' },
-  emptyIllustrationWide: { width: '44%', height: 'auto', alignSelf: 'stretch' },
+  emptyIllustration: { width: '100%', aspectRatio: 16 / 10, overflow: 'hidden' },
   emptyArtwork: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', aspectRatio: undefined },
-  emptyBody: { padding: 22, alignItems: 'flex-start', gap: 10 },
-  emptyBodyWide: { width: '56%', padding: 30 },
-  emptyTitle: { color: colors.washi, fontFamily: fonts.serif, fontSize: 26, lineHeight: 34 },
-  emptyDescription: { color: colors.stone, fontFamily: fonts.sans, fontSize: 14, lineHeight: 23, marginBottom: 8 },
-  secondary: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 2 },
-  secondaryText: { color: colors.stone, fontFamily: fonts.sansMedium, fontSize: 13, flexShrink: 1 },
-  pressed: { opacity: 0.76 },
-  monthHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 3, marginBottom: 14 },
-  monthLabel: { color: colors.stone, fontFamily: fonts.sansSemiBold, letterSpacing: 1.3, fontSize: 11, textTransform: 'uppercase' },
-  hairline: { flex: 1, height: 1, backgroundColor: colors.hairline },
-  entry: { borderColor: colors.hairline, borderWidth: 1, borderRadius: 11, backgroundColor: colors.charcoal, overflow: 'hidden', marginBottom: 12 },
-  entryArtwork: { width: '100%', height: 150 },
-  entryIcon: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44, backgroundColor: colors.ink, borderRadius: 9 },
-  entryRow: { minHeight: 92, padding: 15, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  entryBody: { flex: 1, gap: 4 },
-  metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  metaText: { color: colors.stone, fontFamily: fonts.sansMedium, fontSize: 11 },
-  sampleText: { color: colors.kintsugi, fontFamily: fonts.sansMedium, fontSize: 11 },
-  entryTitle: { color: colors.washi, fontFamily: fonts.serif, fontSize: 21, lineHeight: 29 },
-  entryDescription: { color: colors.stone, fontFamily: fonts.sans, fontSize: 12, lineHeight: 19 },
-  entryStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  entryStatusText: { color: colors.kintsugi, fontFamily: fonts.sansMedium, fontSize: 11 },
+  emptyBody: { padding: spacing.gutter, gap: spacing.sm },
+  emptyTitle: typography.cardTitle,
+  emptyDescription: { ...typography.body, marginBottom: spacing.sm },
+  secondary: { minHeight: sizes.iconButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  secondaryText: { ...typography.meta, flexShrink: 1 },
+  pressed: { opacity: opacity.pressed },
+  monthHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap, marginBottom: spacing.cardGap },
+  monthLabel: { ...typography.label, ...typography.tabular },
+  hairline: { flex: 1, height: stroke.hairline, backgroundColor: colors.hairline },
+  entry: { borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, backgroundColor: colors.charcoal, overflow: 'hidden', marginBottom: spacing.cardGap },
+  entryArtwork: { aspectRatio: 16 / 10 },
+  entryIcon: { alignItems: 'center', justifyContent: 'center', width: sizes.iconButton, height: sizes.iconButton, backgroundColor: colors.ink, borderRadius: radii.panel },
+  entryRow: { padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
+  entryBody: { flex: 1, minWidth: 0, gap: spacing.xs },
+  metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  metaText: typography.meta,
+  entryTitle: typography.cardTitle,
+  entryDescription: typography.body,
 });

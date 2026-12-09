@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight, Pause, Play } from '../../ui/icons';
-import { colors, fonts } from '../../theme/tokens';
+import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 
 const morningRain: number = require('../alarm/assets/morning_rain.wav');
 const inkBars = [6, 11, 16, 11, 21, 27, 22, 13, 17, 24, 30, 25, 19, 12, 21, 25, 28, 18, 11, 17, 24, 17, 11, 7];
@@ -134,17 +134,17 @@ export function RecordingPlayer({ clips, ambient = false }: { clips: string[]; a
 }
 
 const styles = StyleSheet.create({
-  container: { borderRadius: 15, borderColor: colors.hairline, borderWidth: 1, backgroundColor: colors.charcoal, padding: 12 },
-  clip: { flexDirection: 'row', alignItems: 'center', gap: 13 },
-  play: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: '#413226', borderColor: '#574539', borderWidth: 1 },
-  pressed: { opacity: 0.75 },
-  readout: { flex: 1, gap: 3 },
+  container: { borderRadius: radii.card, borderColor: colors.hairline, borderWidth: stroke.hairline, backgroundColor: colors.charcoal, padding: spacing.md },
+  clip: { flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
+  play: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.ink },
+  pressed: { opacity: opacity.pressed },
+  readout: { flex: 1, minWidth: 0, gap: spacing.xs },
   inkTrack: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 30, gap: 2 },
-  bar: { flex: 1, maxWidth: 4, borderRadius: 3, backgroundColor: '#514437' },
-  playedBar: { backgroundColor: colors.kintsugi },
-  readoutLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 5 },
-  time: { fontFamily: fonts.sansMedium, fontSize: 11, color: colors.stone, fontVariant: ['tabular-nums'] },
-  selector: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 4 },
-  clipButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  disabled: { opacity: 0.3 },
+  bar: { flex: 1, maxWidth: spacing.xs, borderRadius: radii.pill, backgroundColor: colors.muted },
+  playedBar: { backgroundColor: colors.washi },
+  readoutLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
+  time: typography.meta,
+  selector: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  clipButton: { width: sizes.iconButton, height: sizes.iconButton, justifyContent: 'center', alignItems: 'center' },
+  disabled: { opacity: opacity.disabled },
 });
