@@ -1,0 +1,82 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: latest-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Configure sideload signing
+        run: |
+          test -s android/app/debug.keystore
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          // Sign standalone sideload builds with the Expo template's debug key.
+          android.buildTypes.release.signingConfig = android.signingConfigs.debug
+          GRADLE
+
+      - name: Assemble the release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -x lint -x test
+
+      - name: Verify and rename the APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Yume.apk
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$apksigner"
+          "$apksigner" verify --verbose Yume.apk
+          unzip -p Yume.apk assets/index.android.bundle > /dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yume.apk
+          path: Yume.apk
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish the downloadable APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=latest-apk
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" Yume.apk --clobber
+            gh release edit "$tag" --prerelease --draft=false --latest=false
+          else
+            gh release create "$tag" Yume.apk --target "$GITHUB_SHA" \
+              --title "Yume Android APK" --prerelease --latest=false \
+              --notes "Download Yume.apk directly on Android to install this standalone release build."
+          fi
