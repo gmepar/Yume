@@ -35,7 +35,8 @@ App previews at 390 × 844. The dream journal holds recordings, readings, and mo
 
 1. **Wake and remember.** Answer a recurring wake-up call. Yume says good morning in a soft voice and listens while you speak. After about five seconds of quiet, she may offer a short nudge, up to twice in a call. A **No dream today** check-in keeps the morning streak going.
 2. **Read through two lenses.** The psychology lens offers a reflection and a journaling prompt. The folklore lens explores the same dream through traditional symbolism and superstition. Calls and readings are in English.
-3. **Return to the journal.** Replay recordings, revisit readings, and keep the illustrations that accompany your dreams. The [roadmap](#roadmap) extends that practice with Omamori Charms, the Hanafuda Deck, and the Emakimono Realm.
+3. **Return to the journal.** Replay voice memos, save personal reflections, and share illustrated postcards. Each dream has its own ink-wash cover, painted on-device when a generated cover is unavailable.
+4. **Explore your collection.** Follow dreams across the Emakimono Realm and collect Hanafuda cards for recurring symbols. Log daytime reality checks to build Lucidity Resonance.
 
 ## Sumi Twilight
 
@@ -72,6 +73,13 @@ In **Rest**, tap **Test Incoming Call → Answer** to hear Yume using the device
 
 Expo Go uses the system sound for scheduled notifications. Yume plays your selected ringtone when the incoming-call screen opens.
 
+### Try the dream collection
+
+1. In an empty **Journal**, tap **Load sample entries**. Open a sample to explore **Psychology**, **Folklore**, and **Dialogue & Audio**. Sample voice memos play a quiet rain preview.
+2. Save a note under **Psychology** to stamp the dream **Reflected** and earn 15 XP on this device. Tap **Share Card** to export a postcard with the dream’s cover and omen.
+3. In **Realm**, drag and pinch the scroll, tap a seal to preview its dream, or choose **Center Scroll** to reset the map.
+4. In **Archive**, flip Water or Forest to view its two readings. Collect symbols in 1, 3, and 7 dreams to reach Sumi, Gin, and Kintsugi. Tap **I checked my hands** to log a daytime reality check.
+
 ### Native development builds
 
 Run `npm run android` with Android Studio, the Android SDK, and a JDK. On macOS with Xcode, run `npm run ios`. Reconnect to an installed build with `npx expo start --dev-client`. Use a development build to test custom ringtone delivery, the `yume://wake-call` link, and Android’s lock-screen call presentation. [Expo local development builds](https://docs.expo.dev/guides/local-app-development/)
@@ -98,8 +106,6 @@ Put `OPENAI_API_KEY` in the server secrets file outside the repository. Restart 
 ## Roadmap
 
 - **Omamori Charms** — Earn keepsakes for steady morning rituals.
-- **Hanafuda Deck** — Collect illustrated cards inspired by recurring dream motifs.
-- **Emakimono Realm** — Explore a painted map that grows with the places you dream about.
 
 ## Project Checks
 

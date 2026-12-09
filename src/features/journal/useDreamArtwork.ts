@@ -1,29 +1,22 @@
 import { useEffect, useState } from 'react';
-import type { ImageSourcePropType } from 'react-native';
 import type { DreamEntry } from '../../store/useYumeStore';
 import { refreshDreamArtUrl } from '../analysis';
-import { getDreamArtwork } from './presentation';
 
 export function useDreamArtwork(entry: DreamEntry) {
-  const [refreshed, setRefreshed] = useState<ImageSourcePropType | null>();
-  const [artworkFailed, setArtworkFailed] = useState(false);
+  const [refreshed, setRefreshed] = useState<{ path: string; uri: string }>();
+  const [failedUri, setFailedUri] = useState<string>();
   const { artPath, artUrl } = entry;
+  const refreshedUri = refreshed?.path === artPath ? refreshed?.uri : undefined;
+  const uri = refreshedUri ?? artUrl;
 
   useEffect(() => {
-    if (!artPath || (artUrl && !artworkFailed)) return;
+    if (!artPath || refreshedUri || (artUrl && failedUri !== artUrl)) return;
     let cancelled = false;
     void refreshDreamArtUrl(artPath).then((url) => {
-      if (!cancelled) setRefreshed(url ? { uri: url } : null);
-    }, () => {
-      if (!cancelled) setRefreshed(null);
-    });
+      if (!cancelled && url) setRefreshed({ path: artPath, uri: url });
+    }, () => undefined);
     return () => { cancelled = true; };
-  }, [artPath, artUrl, artworkFailed]);
+  }, [artPath, artUrl, failedUri, refreshedUri]);
 
-  function onArtworkError() {
-    if (refreshed) setRefreshed(null);
-    else setArtworkFailed(true);
-  }
-
-  return { artwork: refreshed ?? (artworkFailed ? undefined : getDreamArtwork(entry)), onArtworkError };
+  return { uri: uri === failedUri ? undefined : uri, onArtworkError: () => setFailedUri(uri) };
 }

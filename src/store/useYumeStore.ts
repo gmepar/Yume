@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { RingtoneId } from '../features/alarm/schedule';
-import { analyzeDream, isDreamCloudEnabled, syncDreamEntry, type DreamAnalysis, type DreamPersona, transcribeDream } from '../features/analysis';
+import { analyzeDream, isDreamCloudEnabled, isLatinText, syncDreamEntry, type DreamAnalysis, type DreamPersona, transcribeDream } from '../features/analysis';
 import { exampleEntries } from '../features/journal/examples';
 
 export type DreamEntry = {
@@ -17,13 +17,13 @@ export type DreamEntry = {
   analysis?: DreamAnalysis;
   artUrl?: string;
   artPath?: string;
+  reflection?: { text: string; savedAt: string };
   demo?: boolean;
-  demoScenario?: 'lantern';
   error?: string;
   syncStatus?: 'pending' | 'synced' | 'error';
 };
 
-type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'demo' | 'demoScenario'>;
+type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'demo'>;
 
 export type WakeAlarm = {
   enabled: boolean;
@@ -39,14 +39,20 @@ type YumeState = {
   persona: DreamPersona;
   alarm: WakeAlarm;
   entries: DreamEntry[];
+  realityChecks: number;
   setPersona: (persona: DreamPersona) => void;
   setAlarm: (alarm: WakeAlarm) => void;
   addCheckIn: () => string;
   addRecording: (recording: Recording) => string;
   loadExamples: () => void;
+  saveReflection: (id: string, text: string) => boolean;
+  logRealityCheck: () => void;
   analyzeEntry: (id: string) => Promise<void>;
   syncEntry: (id: string) => Promise<void>;
 };
+
+export const reflectionXpPerEntry = 15;
+export const reflectionMaxLength = 2000;
 
 export function localDateKey(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -90,6 +96,7 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     persona: 'zen',
     alarm: { enabled: false, hour: 7, minute: 0, weekdays: [0, 1, 2, 3, 4, 5, 6], ringtone: 'furin', notificationIds: [] },
     entries: [],
+    realityChecks: 0,
     setPersona: (persona) => set({ persona }),
     setAlarm: (alarm) => set({ alarm }),
     addCheckIn: () => {
@@ -101,6 +108,16 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     loadExamples: () => set((state) => ({
       entries: [...state.entries, ...exampleEntries.filter((example) => !state.entries.some((entry) => entry.id === example.id))],
     })),
+    saveReflection: (id, text) => {
+      const entry = get().entries.find((item) => item.id === id);
+      const trimmed = text.trim();
+      if (!entry?.analysis || trimmed.length > reflectionMaxLength || !isLatinText(trimmed)) return false;
+      if (entry.reflection?.text !== trimmed) {
+        updateEntry(id, { reflection: { text: trimmed, savedAt: new Date().toISOString() } });
+      }
+      return true;
+    },
+    logRealityCheck: () => set((state) => ({ realityChecks: state.realityChecks + 1 })),
     analyzeEntry: async (id) => {
       const entry = get().entries.find((item) => item.id === id);
       if (!entry || entry.status === 'check-in' || entry.status === 'analyzing' || entry.status === 'complete') return;
@@ -145,7 +162,7 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
 }, {
   name: 'yume-journal-v1',
   storage: createJSONStorage(() => AsyncStorage),
-  partialize: ({ alarm, entries, persona }) => ({ alarm, entries, persona }),
+  partialize: ({ alarm, entries, persona, realityChecks }) => ({ alarm, entries, persona, realityChecks }),
   onRehydrateStorage: () => () => {
     useYumeStore.setState((state) => ({
       hydrated: true,

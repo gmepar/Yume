@@ -15,7 +15,6 @@ export type WakeRecording = {
   audioUri?: string;
   transcript?: string;
   demo?: boolean;
-  demoScenario?: 'lantern';
 };
 
 type CallOptions = {
@@ -327,7 +326,6 @@ export function useWakeConversation({ preview, onRecording, onCheckIn }: CallOpt
         audioUri,
         transcript: transcript || undefined,
         demo: capture === 'sample' || (preview && capture === 'text'),
-        demoScenario: capture === 'sample' ? 'lantern' : undefined,
       });
     } catch {
       if (!live.current) return;

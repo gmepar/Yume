@@ -1,5 +1,5 @@
 import { DarkTheme, Slot, ThemeProvider, usePathname, useRouter } from 'expo-router';
-import { AlarmClock, BookOpen, House, Settings } from '../../src/ui/icons';
+import { AlarmClock, Archive, BookOpen, House, Map, Settings } from '../../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '../../src/ui/Brand';
@@ -8,6 +8,8 @@ import { colors, fonts } from '../../src/theme/tokens';
 const tabs = [
   { href: '/', label: 'Rest', Icon: House },
   { href: '/journal', label: 'Journal', Icon: BookOpen },
+  { href: '/realm', label: 'Realm', Icon: Map },
+  { href: '/archive', label: 'Archive', Icon: Archive },
   { href: '/alarm', label: 'Alarm', Icon: AlarmClock },
   { href: '/settings', label: 'Settings', Icon: Settings },
 ] as const;

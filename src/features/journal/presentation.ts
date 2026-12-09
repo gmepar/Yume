@@ -1,6 +1,4 @@
-import type { ImageSourcePropType } from 'react-native';
 import type { DreamEntry } from '../../store/useYumeStore';
-import { exampleArtwork, moonlitRiverArtwork } from './examples';
 
 const dayFormat = new Intl.DateTimeFormat('en', {
   day: 'numeric',
@@ -32,12 +30,6 @@ export const entryStatusLabel: Record<DreamEntry['status'], string> = {
 
 export function getDreamTitle(entry: DreamEntry) {
   return entry.analysis?.title ?? (entry.status === 'check-in' ? 'Morning check-in' : 'Dream recording');
-}
-
-export function getDreamArtwork(entry: DreamEntry): ImageSourcePropType | undefined {
-  if (entry.artUrl) return { uri: entry.artUrl };
-  if (entry.demo && entry.status === 'complete' && entry.demoScenario === 'lantern') return moonlitRiverArtwork;
-  return exampleArtwork[entry.id];
 }
 
 function entryDate(entry: DreamEntry) {
