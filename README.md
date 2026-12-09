@@ -5,9 +5,9 @@
 <p align="center"><strong>A quiet wake-up call and an English voice journal for iOS and Android.</strong></p>
 
 <p align="center">
-  <a href="https://docs.expo.dev/"><img src="https://img.shields.io/badge/Expo-SDK%2054-5B544B?style=flat-square&amp;labelColor=1D1B18&amp;logo=expo&amp;logoColor=EAE4D7" alt="Expo SDK 54"></a>
-  <a href="https://reactnative.dev/"><img src="https://img.shields.io/badge/React%20Native-0.81-465C6B?style=flat-square&amp;labelColor=1D1B18&amp;logo=react&amp;logoColor=EAE4D7" alt="React Native 0.81"></a>
-  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-465C6B?style=flat-square&amp;labelColor=1D1B18&amp;logo=typescript&amp;logoColor=EAE4D7" alt="TypeScript 5.9"></a>
+  <a href="https://docs.expo.dev/versions/v58.0.0/"><img src="https://img.shields.io/badge/Expo-SDK%2058-5B544B?style=flat-square&amp;labelColor=1D1B18&amp;logo=expo&amp;logoColor=EAE4D7" alt="Expo SDK 58"></a>
+  <a href="https://reactnative.dev/"><img src="https://img.shields.io/badge/React%20Native-0.88-465C6B?style=flat-square&amp;labelColor=1D1B18&amp;logo=react&amp;logoColor=EAE4D7" alt="React Native 0.88"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-6.0-465C6B?style=flat-square&amp;labelColor=1D1B18&amp;logo=typescript&amp;logoColor=EAE4D7" alt="TypeScript 6.0"></a>
   <a href="https://www.nativewind.dev/"><img src="https://img.shields.io/badge/NativeWind-v4-885547?style=flat-square&amp;labelColor=1D1B18" alt="NativeWind v4"></a>
   <a href="https://supabase.com/docs"><img src="https://img.shields.io/badge/Supabase-optional-53634F?style=flat-square&amp;labelColor=1D1B18&amp;logo=supabase&amp;logoColor=EAE4D7" alt="Supabase optional"></a>
 </p>
@@ -51,22 +51,26 @@ App previews at 390 × 844. The dream journal holds recordings, readings, and mo
 
 ## Quick Start for iOS and Android
 
-Use Node.js 22 or newer on a supported LTS release.
+Use Node.js 22.13 or newer on a supported LTS release. [Expo SDK 58 requirements](https://docs.expo.dev/versions/v58.0.0/)
 
 ### Expo Go on a phone
+
+Install Expo Go with SDK 58 support. On a physical iPhone, run `npx expo login` and sign in to Expo Go with the same account. [Download Expo Go](https://expo.dev/go) · [Expo Go sign-in](https://docs.expo.dev/troubleshooting/expo-go-sign-in-required/)
 
 ```sh
 npm ci
 npx expo start --go
 ```
 
-Scan the QR code with an Expo Go build that supports SDK 54. On Android, install the matching build from Expo. On an iPhone, Expo’s `eas go` command can distribute one through your TestFlight team with an Apple Developer Program membership. [Android download](https://expo.dev/go?sdkVersion=54&platform=android&device=true) · [iPhone setup](https://expo.dev/go?sdkVersion=54&platform=ios&device=true)
+On the same Wi-Fi network, scan the terminal QR code using Camera on iOS or the QR scanner in Expo Go on Android. If your phone can’t reach Metro over Wi-Fi, run `npx expo login`, start a tunnel, and scan the new QR code. [Connection troubleshooting](https://docs.expo.dev/troubleshooting/development-server-connection/)
 
 ```sh
 npx expo start --go --tunnel
 ```
 
-Use the tunnel command if your phone can’t reach your computer over the local network. In **Rest**, tap **Test Incoming Call → Answer** to hear Yume using the device’s English speech voices. The call and local recording work without cloud credentials. To preview a finished reading, open **Journal** and tap **Load sample entries**.
+In **Rest**, tap **Test Incoming Call → Answer** to hear Yume using the device’s English speech voices. The call and local recording work without cloud credentials. To preview a finished reading, open **Journal** and tap **Load sample entries**.
+
+Expo Go uses the system sound for scheduled notifications. Yume plays your selected ringtone when the incoming-call screen opens.
 
 ### Native development builds
 
@@ -100,6 +104,7 @@ Put `OPENAI_API_KEY` in the server secrets file outside the repository. Restart 
 ## Project Checks
 
 ```sh
+npx expo-doctor
 npx tsc --noEmit
 npx expo export --platform ios --platform android
 ```

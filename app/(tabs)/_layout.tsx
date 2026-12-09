@@ -1,5 +1,4 @@
-import { DarkTheme, ThemeProvider } from '@react-navigation/native';
-import { Slot, usePathname, useRouter } from 'expo-router';
+import { DarkTheme, Slot, ThemeProvider, usePathname, useRouter } from 'expo-router';
 import { AlarmClock, BookOpen, House, Settings } from '../../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';

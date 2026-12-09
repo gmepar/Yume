@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from 'expo';
+import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { AppState, Linking, Platform } from 'react-native';
 
@@ -73,16 +73,19 @@ type AndroidAlarmModule = {
   releaseWindow: (id: string) => Promise<void>;
 };
 
-const androidAlarm = Platform.OS === 'android' ? requireOptionalNativeModule<AndroidAlarmModule>('YumeWakeAlarm') : null;
+const isExpoGo = isRunningInExpoGo();
+const androidAlarm = Platform.OS === 'android' && !isExpoGo
+  ? requireOptionalNativeModule<AndroidAlarmModule>('YumeWakeAlarm')
+  : null;
 
 export function getAndroidWakeAlarmAccess() {
   return androidAlarm?.getAccess() ?? null;
 }
 
 export async function openAndroidWakeAlarmSettings(kind: keyof AndroidAlarmAccess) {
+  if (!androidAlarm) return;
   try {
-    if (androidAlarm) await androidAlarm.openSettings(kind);
-    else if (kind === 'exact') await Linking.sendIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM');
+    await androidAlarm.openSettings(kind);
   } catch {
     await Linking.openSettings().catch(() => undefined);
   }
@@ -107,7 +110,7 @@ type AlarmSchedule = {
 };
 
 function isWakeNotification(notification: Notifications.Notification) {
-  return notification.request.content.data.url === WAKE_URL;
+  return notification.request.content.data?.url === WAKE_URL;
 }
 
 Notifications.setNotificationHandler({
@@ -124,14 +127,16 @@ Notifications.setNotificationHandler({
 
 async function prepareNotifications(ringtone: RingtoneId) {
   const preset = getRingtonePreset(ringtone);
-  const channelId = `yume-wake-${preset.id}`;
+  const channelId = isExpoGo ? 'yume-wake-preview' : `yume-wake-${preset.id}`;
+  // Expo Go does not include the sound files copied by the config plugin.
+  const sound = isExpoGo ? 'default' : preset.sound;
 
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(channelId, {
-      name: `Yume · ${preset.label}`,
+      name: isExpoGo ? 'Yume preview alarms' : `Yume · ${preset.label}`,
       importance: Notifications.AndroidImportance.HIGH,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-      sound: preset.sound,
+      sound,
       enableVibrate: true,
       vibrationPattern: [0, 250, 180, 250, 600, 250, 180, 250],
       audioAttributes: {
@@ -156,9 +161,9 @@ async function prepareNotifications(ringtone: RingtoneId) {
     title: 'Yume · 夢',
     body: 'Your wake-up call is ready. Tap to answer.',
     data: { url: WAKE_URL, ringtone: preset.id },
-    sound: preset.sound,
+    sound,
     priority: Notifications.AndroidNotificationPriority.HIGH,
-    interruptionLevel: 'timeSensitive',
+    interruptionLevel: isExpoGo ? 'active' : 'timeSensitive',
   };
 
   return { channelId, content };
@@ -231,21 +236,23 @@ export function listenForWakeCall(onWakeCall: (ringtone: RingtoneId, alarmId?: s
     const delivery = `${notification.request.identifier}:${notification.date}`;
     if (delivery === latest) return;
     latest = delivery;
-    const ringtone = notification.request.content.data.ringtone;
+    const ringtone = notification.request.content.data?.ringtone;
     onWakeCall(getRingtonePreset(typeof ringtone === 'string' ? ringtone : undefined).id, notification.request.identifier);
   }
 
   function onResponse(response: Notifications.NotificationResponse) {
-    if (!isWakeNotification(response.notification)) return;
+    if (!subscribed || !isWakeNotification(response.notification)) return;
     open(response.notification);
-    void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+    void Promise.resolve().then(Notifications.clearLastNotificationResponse).catch(() => undefined);
   }
 
   const foreground = Notifications.addNotificationReceivedListener(open);
   const response = Notifications.addNotificationResponseReceivedListener(onResponse);
   const native = androidAlarm?.addListener('onAlarm', ({ ringtone, alarmId }) => onWakeCall(ringtone, alarmId));
-  void Notifications.getLastNotificationResponseAsync().then((last) => {
-    if (last && subscribed) onResponse(last);
+  void Promise.resolve().then(() => {
+    if (!subscribed) return;
+    const last = Notifications.getLastNotificationResponse();
+    if (last) onResponse(last);
   }).catch(() => undefined);
 
   return () => {

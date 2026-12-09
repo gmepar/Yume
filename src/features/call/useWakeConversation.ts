@@ -33,12 +33,12 @@ const RECORDER_OPTIONS = {
 const PLAYBACK_MODE = { playsInSilentMode: true, allowsRecording: false };
 const RECORDING_MODE = { playsInSilentMode: true, allowsRecording: true, shouldRouteThroughEarpiece: false };
 
-function persistRecording(uri: string) {
+async function persistRecording(uri: string) {
   const directory = new Directory(Paths.document, 'dream-recordings');
   directory.create({ intermediates: true, idempotent: true });
   const source = new File(uri);
   const destination = new File(directory, source.name);
-  source.move(destination);
+  await source.move(destination);
   return destination.uri;
 }
 
@@ -309,7 +309,7 @@ export function useWakeConversation({ preview, onRecording, onCheckIn }: CallOpt
         const duration = prepared.current ? recorder.getStatus().durationMillis : 0;
         const shouldKeep = heardSpeech.current || duration >= 850 || !!pendingFile.current;
         const uri = await finishRecording();
-        if (uri && shouldKeep) audioUri = persistRecording(uri);
+        if (uri && shouldKeep) audioUri = await persistRecording(uri);
         else if (uri) discardRecording(uri);
         pendingFile.current = null;
         await setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);

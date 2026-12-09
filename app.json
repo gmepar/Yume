@@ -8,7 +8,6 @@
     "scheme": "yume",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#141311",
-    "newArchEnabled": true,
     "icon": "./assets/app-icon.png",
     "ios": {
       "bundleIdentifier": "com.gmepar.yume",

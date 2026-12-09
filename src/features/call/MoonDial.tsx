@@ -84,5 +84,5 @@ export function MoonDial({ size, pulsing }: { size: number; pulsing: boolean }) 
 }
 
 const styles = StyleSheet.create({
-  ring: { ...StyleSheet.absoluteFillObject, borderWidth: 1, borderColor: '#485257' },
+  ring: { ...StyleSheet.absoluteFill, borderWidth: 1, borderColor: '#485257' },
 });

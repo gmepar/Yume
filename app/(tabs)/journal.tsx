@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
   emptyWide: { flexDirection: 'row' },
   emptyIllustration: { width: '100%', height: 152, overflow: 'hidden' },
   emptyIllustrationWide: { width: '44%', height: 'auto', alignSelf: 'stretch' },
-  emptyArtwork: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%', opacity: 0.78 },
+  emptyArtwork: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.78 },
   emptyBody: { padding: 22, alignItems: 'flex-start', gap: 10 },
   emptyBodyWide: { width: '56%', padding: 30 },
   emptyTitle: { color: colors.washi, fontFamily: fonts.serif, fontSize: 26, lineHeight: 34 },

@@ -6,8 +6,7 @@ import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { ShipporiMincho_400Regular } from '@expo-google-fonts/shippori-mincho/400Regular';
 import { ShipporiMincho_600SemiBold } from '@expo-google-fonts/shippori-mincho/600SemiBold';
 import { useFonts } from 'expo-font';
-import { Stack, usePathname, useRouter } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
+import { SplashScreen, Stack, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { AppState, StyleSheet } from 'react-native';
@@ -21,12 +20,16 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 function WakeNotifications() {
   const router = useRouter();
   const pathname = usePathname();
+  const navigationKey = useRootNavigationState()?.key;
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
 
-  useEffect(() => listenForWakeCall((ringtone, alarmId) => {
-    if (pathRef.current !== '/wake-call') router.push({ pathname: '/wake-call', params: { ringtone, ...(alarmId && { alarmId }) } });
-  }), [router]);
+  useEffect(() => {
+    if (!navigationKey) return;
+    return listenForWakeCall((ringtone, alarmId) => {
+      if (pathRef.current !== '/wake-call') router.push({ pathname: '/wake-call', params: { ringtone, ...(alarmId && { alarmId }) } });
+    });
+  }, [navigationKey, router]);
 
   return null;
 }

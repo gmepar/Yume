@@ -195,7 +195,7 @@ export default function AlarmScreen() {
               );
             })}
           </View>
-          {Platform.OS === 'android' && Number(Platform.Version) >= 31 && !androidAccess?.exact && (
+          {androidAccess?.exact === false && (
             <Pressable accessibilityRole="link" onPress={() => void openAndroidWakeAlarmSettings('exact')}
               style={styles.notice}><CircleAlert size={17} color={colors.kintsugi} strokeWidth={1.5} /><Text style={[styles.noticeText, styles.noticeLink]}>Open Alarms & reminders settings for precise wake times.</Text></Pressable>
           )}

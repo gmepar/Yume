@@ -1,6 +1,6 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { decode } from 'base64-arraybuffer';
-import * as files from 'expo-file-system/legacy';
+import { File, Paths } from 'expo-file-system';
 import {
   audioTypes,
   dreamArtBucket,
@@ -32,12 +32,13 @@ function isAudioExtension(value: string): value is AudioExtension {
 }
 
 async function readRecording(uri: string) {
-  const info = await files.getInfoAsync(uri);
-  if (!info.exists || info.isDirectory) throw new Error('The recording is no longer available on this device.');
-  if (!info.size || info.size > maxAudioBytes) throw new Error('The recording is empty or too large.');
+  const file = new File(uri);
+  if (!file.exists) throw new Error('The recording is no longer available on this device.');
+  const size = file.size;
+  if (!size || size > maxAudioBytes) throw new Error('The recording is empty or too large.');
   const suffix = (uri.split(/[?#]/)[0] ?? uri).split('.').pop()?.toLowerCase() ?? '';
   const extension = isAudioExtension(suffix) ? suffix : 'm4a';
-  const base64 = await files.readAsStringAsync(uri, { encoding: files.EncodingType.Base64 });
+  const base64 = await file.base64();
   return { extension, base64 };
 }
 
@@ -89,15 +90,14 @@ export async function synthesizeDreamSpeech(message: string, signal?: AbortSigna
   try {
     const data = await invoke({ action: 'speech', message }, signal);
     if (!isText(data.wav) || signal?.aborted) return undefined;
-    if (!files.cacheDirectory) return undefined;
-
-    const uri = `${files.cacheDirectory}yume-voice-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`;
-    await files.writeAsStringAsync(uri, data.wav, { encoding: files.EncodingType.Base64 });
+    const file = new File(Paths.cache, `yume-voice-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`);
+    file.create();
+    await file.write(data.wav, { encoding: 'base64' });
     if (signal?.aborted) {
-      await files.deleteAsync(uri, { idempotent: true });
+      if (file.exists) file.delete();
       return undefined;
     }
-    return uri;
+    return file.uri;
   } catch {
     return undefined;
   }
