@@ -88,7 +88,7 @@ export function offlineDreamFollowUp(messages: readonly DreamMessage[], persona:
 
 export function narrateDream(parts: readonly string[]) {
   return parts.map((part) => {
-    const line = part.trim();
+    const line = part.trim().replace(/[,;:]+$/, '');
     return /[.!?]$/.test(line) ? line : `${line}.`;
   }).join('\n\n');
 }
