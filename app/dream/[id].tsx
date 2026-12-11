@@ -13,7 +13,7 @@ import { isLatinText, type DreamAnalysis } from '../../src/features/analysis';
 import { entryStatusLabel, formatEntryDate, getDreamTitle } from '../../src/features/journal/presentation';
 import { RecordingPlayer } from '../../src/features/journal/RecordingPlayer';
 import { reflectionMaxLength, reflectionXpPerEntry, type DreamEntry, useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { ArrowLeft, Check, Clock3, Moon, RefreshCw } from '../../src/ui/icons';
 import { Action } from '../../src/ui/primitives';
 
@@ -54,8 +54,9 @@ function Overview({ analysis }: { analysis: DreamAnalysis }) {
 }
 
 function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: DreamTab) => void }) {
-  const { width, fontScale } = useWindowDimensions();
-  const scrollable = width < 360 || fontScale > 1.1;
+  const { width } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  const scrollable = width - left - right - spacing.gutter * 2 < 320;
   const controls = tabs.map(({ id, label }) => {
     const selected = id === tab;
     return (
@@ -66,8 +67,8 @@ function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: Dre
         onPress={() => onChange(id)}
         style={({ pressed }) => [styles.tab, scrollable ? styles.scrollingTab : styles.balancedTab, pressed && styles.pressed]}
       >
-        <Text style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
-        {selected && <View style={styles.selectedTab} />}
+        <Text maxFontSizeMultiplier={compactFontScale} numberOfLines={1} style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
+        {selected && <View pointerEvents="none" style={styles.selectedTab} />}
       </Pressable>
     );
   });
@@ -75,7 +76,7 @@ function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: Dre
   return (
     <View style={styles.tabRule}>
       {scrollable ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollingTabs}>
+        <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollingTabs}>
           <View accessibilityRole="tablist" style={styles.tabs}>{controls}</View>
         </ScrollView>
       ) : (
@@ -201,6 +202,43 @@ function AnalysisStatus({ entry, canAnalyze }: { entry: DreamEntry; canAnalyze: 
   );
 }
 
+function DreamAudio({ entry, clips }: { entry: DreamEntry; clips: string[] }) {
+  const messages = entry.messages;
+  return (
+    <View style={styles.reading}>
+      <View style={styles.section}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.sectionTitle}>Voice memo</Text>
+        {clips.length > 0 || entry.demo ? (
+          <RecordingPlayer clips={clips} ambient={entry.demo} />
+        ) : (
+          <Text style={styles.bodyText}>Voice memo unavailable for this entry.</Text>
+        )}
+      </View>
+      <View style={styles.section}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.sectionTitle}>
+          {messages?.length ? 'Dream narrative' : 'Transcript'}
+        </Text>
+        <Text selectable style={styles.bodyText}>
+          {entry.transcript ?? (entry.analysis ? 'Transcript unavailable for this entry.' : 'The transcript will appear here after analysis.')}
+        </Text>
+      </View>
+      {messages?.length ? (
+        <View style={styles.section}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.sectionTitle}>Call transcript</Text>
+          {messages.map(({ role, content }, index) => (
+            <View key={index} style={styles.dialogueTurn}>
+              <Text maxFontSizeMultiplier={compactFontScale} style={[styles.noteHeading, role === 'user' && styles.dreamerLabel]}>
+                {role === 'user' ? 'You' : 'Yume'}
+              </Text>
+              <Text selectable style={styles.bodyText}>{content}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function DreamContent({ entry }: { entry: DreamEntry }) {
   const [tab, setTab] = useState<DreamTab>('overview');
   const [draft, setDraft] = useState(entry.reflection?.text ?? '');
@@ -213,10 +251,10 @@ function DreamContent({ entry }: { entry: DreamEntry }) {
     <>
       <View style={styles.heading}>
         <View style={styles.metadata}>
-          <Text style={styles.date}>{formatEntryDate(entry, true)}</Text>
-          {analysis && <Text style={styles.date}>· {analysis.map_biome}</Text>}
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.date}>{formatEntryDate(entry, true)}</Text>
+          {analysis && <Text maxFontSizeMultiplier={compactFontScale} style={styles.date}>· {analysis.map_biome}</Text>}
         </View>
-        <Text accessibilityRole="header" style={styles.title}>{getDreamTitle(entry)}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.title}>{getDreamTitle(entry)}</Text>
       </View>
 
       {isCheckIn ? (
@@ -235,22 +273,7 @@ function DreamContent({ entry }: { entry: DreamEntry }) {
           <UnderlineTabs tab={tab} onChange={setTab} />
 
           {tab === 'audio' ? (
-            <View style={styles.reading}>
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>Voice memo</Text>
-                {clips.length > 0 || entry.demo ? (
-                  <RecordingPlayer clips={clips} ambient={entry.demo} />
-                ) : (
-                  <Text style={styles.bodyText}>Voice memo unavailable for this entry.</Text>
-                )}
-              </View>
-              <View style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>Transcript</Text>
-                <Text selectable style={styles.bodyText}>
-                  {entry.transcript ?? (analysis ? 'Transcript unavailable for this entry.' : 'The transcript will appear here after analysis.')}
-                </Text>
-              </View>
-            </View>
+            <DreamAudio entry={entry} clips={clips} />
           ) : !analysis ? (
             <AnalysisStatus entry={entry} canAnalyze={Boolean(entry.transcript || clips.length)} />
           ) : tab === 'psychology' ? (
@@ -286,14 +309,15 @@ export default function DreamScreen() {
 
   function goBack() {
     if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)/journal');
+    else router.replace('/journal');
   }
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.scrollBottom }]}
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.section }]}
+          contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
@@ -369,6 +393,8 @@ const styles = StyleSheet.create({
   panelHeading: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   panelLabel: { ...typography.label, flexShrink: 1, color: colors.washi },
   bodyText: typography.body,
+  dialogueTurn: { gap: spacing.xs, paddingVertical: spacing.sm, borderTopWidth: stroke.hairline, borderColor: colors.hairline },
+  dreamerLabel: { color: colors.washi },
   prompt: { ...typography.body, color: colors.washi },
   reflectionHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' },
   reflectedSeal: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.shuWash },

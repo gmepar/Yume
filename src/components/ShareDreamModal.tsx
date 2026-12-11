@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, PixelRatio, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, type ViewInstance } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { formatEntryDate, getDreamTitle } from '../features/journal/presentation';
 import type { DreamEntry } from '../store/useYumeStore';
-import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
+import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
 import { Share2, X } from '../ui/icons';
 import { Action } from '../ui/primitives';
 import { DreamCover } from './DreamCover';
@@ -17,7 +17,6 @@ function postcardQuote(entry: DreamEntry) {
 }
 
 export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry; visible: boolean; onClose: () => void }) {
-  const insets = useSafeAreaInsets();
   const cardRef = useRef<ViewInstance>(null);
   const cardSize = useRef({ width: 0, height: 0 });
   const sharing = useRef(false);
@@ -76,56 +75,63 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
 
   return (
     <Modal visible={visible} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={dismiss}>
-      <SafeAreaView style={styles.overlay} edges={['top', 'left', 'right']}>
-        <Pressable aria-hidden style={StyleSheet.absoluteFill} onPress={dismiss} />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.gutter }]} accessibilityViewIsModal>
-          <View style={styles.toolbar}>
-            <Text accessibilityRole="header" style={[typography.screenTitle, styles.toolbarTitle]}>Dream postcard</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close postcard" disabled={busy} onPress={dismiss}
-              style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
-              <X color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />
-            </Pressable>
-          </View>
-          <ScrollView bounces={false} style={styles.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.preview}>
-            <View
-              ref={cardRef}
-              collapsable={false}
-              onLayout={(event) => { cardSize.current = event.nativeEvent.layout; }}
-              style={styles.postcard}
-            >
-              <View style={styles.frame}>
-                <DreamCover entry={entry} style={styles.art} />
-                <View style={styles.copy}>
-                  <Text style={styles.date}>{metadata}</Text>
-                  <Text style={typography.screenTitle}>{title}</Text>
-                  <Text style={styles.quote}>{quote}</Text>
-                  {omen && <Text style={styles.omen}>{omen} omen</Text>}
-                </View>
-                <View style={styles.footer}>
-                  <View style={styles.rule} />
-                  <Text style={styles.signature}>Yume · 夢</Text>
-                  <View style={styles.rule} />
+      <SafeAreaProvider style={styles.overlay}>
+        <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={dismiss} />
+        <SafeAreaView pointerEvents="box-none" style={styles.sheetSpace} edges={['top', 'left', 'right']}>
+          <SafeAreaView edges={['bottom']} style={styles.sheet} accessibilityViewIsModal>
+            <View style={styles.toolbar}>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={[typography.screenTitle, styles.toolbarTitle]}>Dream postcard</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close postcard" disabled={busy} onPress={dismiss}
+                style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+                <X color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />
+              </Pressable>
+            </View>
+            <ScrollView bounces={false} style={styles.scroll} contentInsetAdjustmentBehavior="never"
+              showsVerticalScrollIndicator={false} contentContainerStyle={styles.preview}>
+              <View
+                ref={cardRef}
+                collapsable={false}
+                onLayout={(event) => { cardSize.current = event.nativeEvent.layout; }}
+                style={styles.postcard}
+              >
+                <View style={styles.frame}>
+                  <DreamCover entry={entry} style={styles.art} />
+                  <View style={styles.copy}>
+                    <Text maxFontSizeMultiplier={compactFontScale} style={styles.date}>{metadata}</Text>
+                    <Text maxFontSizeMultiplier={compactFontScale} style={typography.screenTitle}>{title}</Text>
+                    <Text style={styles.quote}>{quote}</Text>
+                    {omen && <Text maxFontSizeMultiplier={compactFontScale} style={styles.omen}>{omen} omen</Text>}
+                  </View>
+                  <View style={styles.footer}>
+                    <View style={styles.rule} />
+                    <Text maxFontSizeMultiplier={compactFontScale} style={styles.signature}>Yume · 夢</Text>
+                    <View style={styles.rule} />
+                  </View>
                 </View>
               </View>
+            </ScrollView>
+            <View style={styles.actions}>
+              {notice ? <Text accessibilityLiveRegion="polite" style={typography.body}>{notice}</Text> : null}
+              <Action icon={Share2} primary label={busy ? 'Preparing postcard…' : 'Share postcard'} disabled={busy} onPress={() => void shareCard()} />
             </View>
-          </ScrollView>
-          {notice ? <Text accessibilityLiveRegion="polite" style={typography.body}>{notice}</Text> : null}
-          <Action icon={Share2} primary label={busy ? 'Preparing postcard…' : 'Share postcard'} disabled={busy} onPress={() => void shareCard()} />
-        </View>
-      </SafeAreaView>
+          </SafeAreaView>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim },
-  sheet: { alignSelf: 'center', width: '100%', maxWidth: 480, maxHeight: '96%', backgroundColor: colors.charcoal, borderTopWidth: stroke.hairline, borderColor: colors.hairline, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, gap: spacing.md },
+  overlay: { flex: 1, backgroundColor: colors.scrim },
+  sheetSpace: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { flexShrink: 1, alignSelf: 'center', width: '100%', maxWidth: 480, maxHeight: '100%', backgroundColor: colors.charcoal, borderTopWidth: stroke.hairline, borderColor: colors.hairline, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, gap: spacing.md },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.cardGap },
   toolbarTitle: { flexShrink: 1 },
   close: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.ink },
   pressed: { opacity: opacity.pressed },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  preview: { alignItems: 'center' },
+  preview: { alignItems: 'center', paddingBottom: spacing.section },
+  actions: { gap: spacing.sm, paddingBottom: spacing.section },
   postcard: { width: '100%', maxWidth: 400, backgroundColor: colors.sumi, padding: spacing.sm, borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.card },
   frame: { borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.panel, overflow: 'hidden' },
   art: { aspectRatio: 16 / 10 },

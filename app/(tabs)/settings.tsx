@@ -2,7 +2,7 @@ import { AudioLines, Check, Cloud, Moon, Sparkles } from '../../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { isDreamCloudEnabled, type DreamPersona } from '../../src/features/analysis';
 import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
 
 const personas = [
@@ -20,16 +20,16 @@ export default function SettingsScreen() {
       <PageTitle title="Settings" description="Make the wake-up call feel right for you." />
       <View style={[styles.layout, width >= 870 && styles.layoutWide]}>
         <Surface style={styles.panel}>
-          <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text style={pageText.section}>Call persona</Text></View>
+          <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Call persona</Text></View>
           <View style={styles.choices}>
             {personas.map(({ id, name, description, Icon }) => {
               const checked = persona === id;
               return (
                 <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked }} onPress={() => setPersona(id)}
                   style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.pressed]}>
-                  <View style={styles.icon}><Icon color={checked ? colors.washi : colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>
-                  <View style={styles.choiceCopy}><Text style={pageText.label}>{name}</Text><Text style={pageText.body}>{description}</Text></View>
-                  <View style={[styles.radio, checked && styles.checked]}>{checked && <Check size={spacing.cardGap} color={colors.sumi} strokeWidth={1.8} />}</View>
+                  <View pointerEvents="none" style={styles.icon}><Icon color={checked ? colors.washi : colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>
+                  <View style={styles.choiceCopy}><Text maxFontSizeMultiplier={compactFontScale} style={pageText.label}>{name}</Text><Text style={pageText.body}>{description}</Text></View>
+                  <View pointerEvents="none" style={[styles.radio, checked && styles.checked]}>{checked && <Check size={spacing.cardGap} color={colors.sumi} strokeWidth={1.8} />}</View>
                 </Pressable>
               );
             })}
@@ -37,13 +37,13 @@ export default function SettingsScreen() {
         </Surface>
         <View style={styles.details}>
           <Surface style={styles.panel}>
-            <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text style={pageText.section}>Voice</Text></View>
-            <Text style={pageText.body}>Yume speaks softly in English. After saying good morning, she leaves room for you to remember.</Text>
+            <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Voice</Text></View>
+            <Text style={pageText.body}>Yume asks questions in English. Take your time between replies, then say “save it” or tap Finish &amp; Save.</Text>
           </Surface>
           <Surface style={styles.panel}>
-            <View style={styles.heading}><Cloud size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text style={pageText.section}>Dream storage</Text></View>
-            <Text style={pageText.body}>{isDreamCloudEnabled ? 'Your recordings are saved here first. Yume uses your private cloud journal to process and sync them when connected.' : 'Your journal stays on this device. Try a sample call to preview the analysis.'}</Text>
-            <Text style={styles.value}>{isDreamCloudEnabled ? 'Cloud configured' : 'Local journal · Demo analysis'}</Text>
+            <View style={styles.heading}><Cloud size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Dream storage</Text></View>
+            <Text style={pageText.body}>{isDreamCloudEnabled ? 'Yume saves dreams on this device first. The cloud service adds analysis and syncs entries when connected.' : 'Your journal and dream readings stay on this device.'}</Text>
+            <Text maxFontSizeMultiplier={compactFontScale} style={styles.value}>{isDreamCloudEnabled ? 'Cloud configured' : 'On-device journal'}</Text>
           </Surface>
         </View>
       </View>

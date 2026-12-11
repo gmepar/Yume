@@ -79,15 +79,23 @@ function speakWithVoice(message: string, signal: AbortSignal, voice?: Speech.Voi
     }
 
     let started = false;
-    const timeout = setTimeout(stop, 12_000);
+    let stopping = false;
+    let settled = false;
+    const timeout = setTimeout(stop, Math.max(12_000, message.length * 115));
     function finish(played: boolean) {
+      if (settled || stopping) return;
+      settled = true;
       clearTimeout(timeout);
       signal.removeEventListener('abort', stop);
       resolve(played);
     }
     function stop() {
-      finish(started);
-      void Speech.stop().catch(() => undefined);
+      if (settled || stopping) return;
+      stopping = true;
+      void Speech.stop().catch(() => undefined).finally(() => {
+        stopping = false;
+        finish(started);
+      });
     }
     signal.addEventListener('abort', stop, { once: true });
     try {

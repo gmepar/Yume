@@ -40,7 +40,8 @@ export const spacing = {
 } as const;
 
 export const radii = { card: 20, panel: 14, pill: 999 } as const;
-export const sizes = { action: 52, iconButton: 44, navIcon: 20 } as const;
+export const sizes = { action: 52, iconButton: 44, navIcon: 20, tabBar: 60 } as const;
+export const compactFontScale = 1.2;
 export const opacity = { pressed: 0.74, disabled: 0.48, coverScrim: 0.42 } as const;
 export const stroke = { hairline: StyleSheet.hairlineWidth } as const;
 

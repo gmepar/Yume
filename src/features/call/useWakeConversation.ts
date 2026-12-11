@@ -1,352 +1,433 @@
-import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
-import { Directory, File, Paths } from 'expo-file-system';
+import { AudioModule, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
-import { dreamGreeting, dreamNudges, isDreamCloudEnabled, isLatinText, sampleDreamFragments } from '../analysis';
+import { AppState } from 'react-native';
+import {
+  dreamGreeting,
+  getDreamFollowUp,
+  isDreamCloudEnabled,
+  isLatinText,
+  sampleDreamFragments,
+  type DreamAnalysis,
+  type DreamMessage,
+  type DreamPersona,
+} from '../analysis';
+import { isDeviceSpeechAvailable } from './deviceSpeech';
+import {
+  buildOfflineDreamAnalysis,
+  closingLine,
+  narrateDream,
+  offlineDreamFollowUp,
+  readDreamReply,
+  saveQuestion,
+} from './dreamInterview';
 import { createCallVoice, warmDeviceVoice } from './speech';
+import { captureCloudTurn, captureDeviceTurn, discardRecording, playbackMode, recordingOptions, type VoiceTurn } from './wakeAudio';
 
-const SILENCE_MS = 5_000;
-const SPEECH_THRESHOLD_DB = -45;
-const METER_INTERVAL_MS = 150;
+type Phase = 'idle' | 'greeting' | 'listening' | 'thinking' | 'speaking' | 'confirming_save' | 'saved';
+type Source = 'device' | 'cloud' | 'text';
 
-type Phase = 'idle' | 'preparing' | 'speaking' | 'listening' | 'saving';
-type Capture = 'microphone' | 'text' | 'sample';
-
-export type WakeRecording = {
-  audioUri?: string;
-  transcript?: string;
+type Conversation = {
+  transcript: string;
+  messages: DreamMessage[];
+  analysis: DreamAnalysis;
+  audioUris?: string[];
   demo?: boolean;
 };
 
 type CallOptions = {
-  preview: boolean;
-  onRecording: (recording: WakeRecording) => void;
+  persona: DreamPersona;
+  onSave: (conversation: Conversation) => Promise<string>;
+  onSaved: (id: string) => void;
   onCheckIn: () => void;
 };
 
-const RECORDER_OPTIONS = {
-  ...RecordingPresets.HIGH_QUALITY,
-  numberOfChannels: 1,
-  isMeteringEnabled: true,
+type ActiveTurn = { input: VoiceTurn; claimed: boolean };
+type Session = {
+  phase: Phase;
+  source: Source;
+  voice: ReturnType<typeof createCallVoice>;
+  lifetime: AbortController;
+  messages: DreamMessage[];
+  details: string[];
+  clips: string[];
+  paused: boolean;
+  askingToSave: boolean;
+  nextSavePrompt: number;
+  silence: number;
+  demo: boolean;
+  committed: boolean;
+  turn?: ActiveTurn;
 };
 
-const PLAYBACK_MODE = { playsInSilentMode: true, allowsRecording: false };
-const RECORDING_MODE = { playsInSilentMode: true, allowsRecording: true, shouldRouteThroughEarpiece: false };
+export function useWakeConversation(options: CallOptions) {
+  const recorder = useAudioRecorder(recordingOptions);
+  const callbacks = useRef(options);
+  callbacks.current = options;
+  const current = useRef<Session | null>(null);
+  const checkingIn = useRef(false);
 
-async function persistRecording(uri: string) {
-  const directory = new Directory(Paths.document, 'dream-recordings');
-  directory.create({ intermediates: true, idempotent: true });
-  const source = new File(uri);
-  const destination = new File(directory, source.name);
-  await source.move(destination);
-  return destination.uri;
-}
-
-function discardRecording(uri: string) {
-  try {
-    const file = new File(uri);
-    if (file.exists) file.delete();
-  } catch {
-    // The operating system can reclaim the recorder's temporary file first.
-  }
-}
-
-export function useWakeConversation({ preview, onRecording, onCheckIn }: CallOptions) {
-  const recorder = useAudioRecorder(RECORDER_OPTIONS);
   const [phase, setPhase] = useState<Phase>('idle');
-  const [capture, setCapture] = useState<Capture>('microphone');
+  const [source, setSource] = useState<Source>('text');
   const [caption, setCaption] = useState('');
   const [notice, setNotice] = useState('');
+  const [partial, setPartial] = useState('');
   const [muted, setMuted] = useState(false);
   const [level, setLevel] = useState(0);
-
-  const live = useRef(true);
-  const closing = useRef(false);
-  const revision = useRef(0);
-  const working = useRef(false);
-  const paused = useRef(false);
-  const voice = useRef<ReturnType<typeof createCallVoice> | null>(null);
-  const recorderJob = useRef(Promise.resolve());
-  const prepared = useRef(false);
-  const pendingFile = useRef<string | null>(null);
-  const lastSpeechAt = useRef<number | null>(null);
-  const speechSamples = useRef(0);
-  const heardSpeech = useRef(false);
-  const nudgeCount = useRef(0);
-  const checkSilence = useRef<() => void>(() => undefined);
+  const [hasDetails, setHasDetails] = useState(false);
 
   useEffect(() => {
-    live.current = true;
     void warmDeviceVoice();
+    const subscription = AppState.addEventListener('change', (state) => {
+      const session = current.current;
+      if (state !== 'background' || !session?.turn || session.phase !== 'listening') return;
+      void pause(session);
+    });
     return () => {
-      live.current = false;
-      voice.current?.close();
+      subscription.remove();
+      const session = current.current;
+      current.current = null;
+      if (!session) return;
+      session.lifetime.abort();
+      session.voice.close();
+      void session.turn?.input.cancel();
+      if (!session.committed && session.phase !== 'confirming_save') session.clips.forEach(discardRecording);
     };
   }, []);
 
-  function isOpen(operation = revision.current) {
-    return live.current && !closing.current && revision.current === operation;
+  function live(session: Session) {
+    return current.current === session && !session.lifetime.signal.aborted;
   }
 
-  // Mic transitions run in order even when the user ends a call during a nudge.
-  function runRecorder<T>(job: () => Promise<T>) {
-    const next = recorderJob.current.then(job);
-    recorderJob.current = next.then(() => undefined, () => undefined);
-    return next;
+  function transition(session: Session, next: Phase) {
+    if (!live(session)) return;
+    session.phase = next;
+    setPhase(next);
   }
 
-  function startRecording(operation: number) {
-    return runRecorder(async () => {
-      if (!isOpen(operation)) return;
-      await setAudioModeAsync(RECORDING_MODE);
-      if (!isOpen(operation)) return;
-      await recorder.prepareToRecordAsync(RECORDER_OPTIONS);
-      prepared.current = true;
-      recorder.record();
-      // The active microphone does not record the assistant's own voice.
-      recorder.pause();
-    });
+  function useSource(session: Session, next: Source, message = '') {
+    session.source = next;
+    session.paused = false;
+    setSource(next);
+    setMuted(false);
+    setLevel(0);
+    setNotice(message);
   }
 
-  function resumeRecording(operation: number) {
-    return runRecorder(async () => {
-      if (!isOpen(operation) || !prepared.current) return;
-      await setAudioModeAsync(RECORDING_MODE);
-      if (!isOpen(operation)) return;
-      lastSpeechAt.current = null;
-      speechSamples.current = 0;
-      recorder.record();
-    });
+  async function speakLine(session: Session, line: string, next: 'greeting' | 'speaking' | 'confirming_save') {
+    if (!live(session)) return;
+    transition(session, next);
+    setLevel(0);
+    setCaption(line);
+    await setAudioModeAsync(playbackMode).catch(() => undefined);
+    if (live(session)) await session.voice.speak(line, next === 'greeting' ? 1_200 : 0).catch(() => undefined);
   }
 
-  function finishRecording() {
-    return runRecorder(async () => {
-      if (!prepared.current) return pendingFile.current;
-      await recorder.stop();
-      prepared.current = false;
-      pendingFile.current = recorder.uri;
-      return pendingFile.current;
-    });
+  function appendReply(session: Session, text: string) {
+    session.messages.push({ role: 'user', content: text.trim() });
+    const result = readDreamReply(text, session.askingToSave);
+    if (result.detail) {
+      session.details.push(result.detail);
+      setHasDetails(true);
+    }
+    return result.finish;
+  }
+
+  async function save(session: Session) {
+    if (!live(session) || session.committed) return;
+    if (!session.details.length) {
+      useSource(session, 'text', 'Add a dream detail or choose No dream today.');
+      transition(session, 'listening');
+      return;
+    }
+
+    transition(session, 'confirming_save');
+    setNotice('');
+    setPartial('');
+    const transcript = narrateDream(session.details);
+    const messages: DreamMessage[] = [...session.messages, { role: 'assistant', content: closingLine }];
+    let id: string;
+    try {
+      id = await callbacks.current.onSave({
+        transcript,
+        messages,
+        analysis: buildOfflineDreamAnalysis(transcript),
+        audioUris: session.clips.length ? [...session.clips] : undefined,
+        demo: session.demo || undefined,
+      });
+      session.committed = true;
+    } catch {
+      if (!live(session)) {
+        session.clips.forEach(discardRecording);
+        return;
+      }
+      useSource(session, 'text', 'Your dream could not be saved. Tap Finish & Save to try again.');
+      transition(session, 'listening');
+      return;
+    }
+    if (!live(session)) return;
+    await speakLine(session, closingLine, 'confirming_save');
+    if (live(session)) {
+      transition(session, 'saved');
+      callbacks.current.onSaved(id);
+    }
+  }
+
+  async function prompt(session: Session, line: string) {
+    if (!live(session)) return;
+    session.askingToSave = line === saveQuestion;
+    session.messages.push({ role: 'assistant', content: line });
+    await speakLine(session, line, 'speaking');
+    if (live(session)) void listen(session);
+  }
+
+  async function answerTurn(session: Session, text: string, audioUri?: string) {
+    if (!live(session)) {
+      if (audioUri) discardRecording(audioUri);
+      return;
+    }
+    const english = text.trim();
+    if (!isLatinText(english)) {
+      if (audioUri) discardRecording(audioUri);
+      setNotice('Please share your dream in English.');
+      void listen(session);
+      return;
+    }
+    if (audioUri) session.clips.push(audioUri);
+    session.silence = 0;
+    setNotice('');
+    setPartial('');
+    if (appendReply(session, english)) {
+      await save(session);
+      return;
+    }
+
+    const persona = callbacks.current.persona;
+    const fallback = offlineDreamFollowUp(session.messages, persona);
+    if (session.details.length >= session.nextSavePrompt) {
+      session.nextSavePrompt += 3;
+      await prompt(session, saveQuestion);
+      return;
+    }
+    transition(session, 'thinking');
+    const reply = session.demo ? undefined : await getDreamFollowUp(session.messages, persona, session.lifetime.signal);
+    if (live(session)) await prompt(session, reply ?? fallback);
+  }
+
+  async function listen(session: Session) {
+    if (!live(session)) return;
+    transition(session, 'listening');
+    if (session.source === 'text' || session.paused || session.turn) return;
+    const turnSource = session.source;
+    const input = turnSource === 'device'
+      ? captureDeviceTurn(({ partialText, level: nextLevel }) => {
+        if (!live(session) || session.paused || session.phase !== 'listening') return;
+        if (typeof partialText === 'string') setPartial(partialText);
+        if (typeof nextLevel === 'number') setLevel(nextLevel);
+      })
+      : captureCloudTurn(recorder, (nextLevel) => {
+        if (live(session) && !session.paused) setLevel(nextLevel);
+      }, () => {
+        if (live(session) && session.phase === 'listening') transition(session, 'thinking');
+      });
+    const active = { input, claimed: false };
+    session.turn = active;
+    const result = await input.result.catch(() => ({ text: '', error: 'failed' as const, audioUri: undefined }));
+    if (active.claimed) return;
+    if (session.turn === active) session.turn = undefined;
+    if (!live(session) || session.paused) {
+      if (result.audioUri) discardRecording(result.audioUri);
+      return;
+    }
+    setLevel(0);
+    setPartial('');
+    if (result.text.trim()) {
+      await answerTurn(session, result.text, result.audioUri);
+      return;
+    }
+    if (result.error === 'cancelled') {
+      session.paused = true;
+      setMuted(true);
+      transition(session, 'listening');
+      return;
+    }
+    if (result.error === 'silence') {
+      session.silence += 1;
+      if (session.silence < 2) {
+        setNotice('Take your time. I’m listening.');
+        void listen(session);
+      } else if (session.details.length && !session.askingToSave) {
+        session.silence = 0;
+        await prompt(session, saveQuestion);
+      } else {
+        useSource(session, 'text', 'You can type another detail or finish and save.');
+        transition(session, 'listening');
+      }
+      return;
+    }
+
+    if (turnSource === 'device' && result.error !== 'permission' && isDreamCloudEnabled) {
+      useSource(session, 'cloud', 'Using cloud transcription.');
+      void listen(session);
+    } else {
+      useSource(session, 'text', 'Voice input is unavailable. You can type your reply.');
+      transition(session, 'listening');
+    }
   }
 
   async function begin() {
-    if (working.current || closing.current) return;
-    working.current = true;
-    const operation = revision.current;
-    setPhase('preparing');
-    let input: Capture = 'microphone';
-    const callVoice = createCallVoice(isDreamCloudEnabled);
-    voice.current = callVoice;
-    callVoice.prepare(dreamGreeting);
+    if (current.current || checkingIn.current) return;
+    const session: Session = {
+      phase: 'greeting',
+      source: 'text',
+      voice: createCallVoice(isDreamCloudEnabled),
+      lifetime: new AbortController(),
+      messages: [{ role: 'assistant', content: dreamGreeting }],
+      details: [],
+      clips: [],
+      paused: false,
+      askingToSave: false,
+      nextSavePrompt: 5,
+      silence: 0,
+      demo: false,
+      committed: false,
+    };
+    current.current = session;
+    session.voice.prepare(dreamGreeting);
+    await speakLine(session, dreamGreeting, 'greeting');
+    if (!live(session)) return;
 
-    try {
-      if (input === 'microphone') {
-        try {
-          const permission = await AudioModule.requestRecordingPermissionsAsync();
-          if (!isOpen(operation)) return;
-          if (!permission.granted) throw new Error('Microphone permission was denied.');
-          await startRecording(operation);
-        } catch {
-          if (!isOpen(operation)) return;
-          const unused = await finishRecording().catch(() => null);
-          if (unused) discardRecording(unused);
-          pendingFile.current = null;
-          input = 'text';
-          setNotice('Microphone unavailable. You can type what you remember.');
-        }
-      }
-
-      if (!isOpen(operation)) return;
-      setCapture(input);
-      if (preview && input === 'microphone' && !isDreamCloudEnabled) {
-        setNotice('Your recording stays on this device. Use a sample dream to preview analysis.');
-      }
-      await setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
-      if (!isOpen(operation)) return;
-      setPhase('speaking');
-      setCaption(dreamGreeting);
-      await callVoice.speak(dreamGreeting, 1_400);
-      if (!isOpen(operation)) return;
-      if (input === 'microphone') await resumeRecording(operation);
-      if (isOpen(operation)) setPhase('listening');
-    } catch {
-      if (!isOpen(operation)) return;
-      const unused = await finishRecording().catch(() => null);
-      if (unused) discardRecording(unused);
-      pendingFile.current = null;
-      setCapture('text');
-      setNotice('Microphone unavailable. You can type what you remember.');
-      setPhase('listening');
-    } finally {
-      working.current = false;
+    const device = await isDeviceSpeechAvailable();
+    if (!live(session)) return;
+    if (device || isDreamCloudEnabled) {
+      const permission = await AudioModule.requestRecordingPermissionsAsync().catch(() => undefined);
+      if (!live(session)) return;
+      if (permission?.granted) useSource(session, device ? 'device' : 'cloud');
+      else useSource(session, 'text', 'Microphone access is off. You can type your reply.');
+    } else {
+      useSource(session, 'text', 'Voice input is unavailable. You can type your reply.');
     }
+    void listen(session);
   }
 
-  async function nudge() {
-    const message = dreamNudges[nudgeCount.current];
-    if (!message || working.current || paused.current || !isOpen()) return;
-    working.current = true;
-    const operation = revision.current;
-
-    try {
-      const quiet = await runRecorder(async () => {
-        if (!isOpen(operation) || paused.current || !prepared.current) return false;
-        const { isRecording, metering } = recorder.getStatus();
-        if (!isRecording || metering === undefined || metering > SPEECH_THRESHOLD_DB) return false;
-        recorder.pause();
-        await setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
-        return true;
-      });
-      if (!quiet || !isOpen(operation)) return;
-      nudgeCount.current += 1;
-      setLevel(0);
-      setCaption(message);
-      setPhase('speaking');
-      await voice.current?.speak(message);
-      await resumeRecording(operation);
-    } catch {
-      if (isOpen(operation)) setNotice('The microphone was interrupted. You can save what you shared.');
-    } finally {
-      working.current = false;
-      if (isOpen(operation)) setPhase('listening');
-    }
+  async function takeMicrophone(session: Session, stop: 'finish' | 'cancel') {
+    const active = session.turn;
+    if (!active || active.claimed) return undefined;
+    active.claimed = true;
+    await (stop === 'finish' ? active.input.stop() : active.input.cancel()).catch(() => undefined);
+    const result = await active.input.result.catch(() => undefined);
+    if (session.turn === active) session.turn = undefined;
+    if (stop === 'cancel' && result?.audioUri) discardRecording(result.audioUri);
+    return result;
   }
 
-  checkSilence.current = () => { void nudge(); };
+  async function pause(session: Session) {
+    session.paused = true;
+    setMuted(true);
+    setPartial('');
+    setLevel(0);
+    await takeMicrophone(session, 'cancel');
+    if (live(session) && session.phase === 'listening' && !session.paused) void listen(session);
+  }
 
-  useEffect(() => {
-    if (phase !== 'listening' || capture !== 'microphone' || muted) return;
-    const timer = setInterval(() => {
-      if (closing.current || working.current || paused.current || !prepared.current) return;
-      const { metering, isRecording } = recorder.getStatus();
-      if (!isRecording || typeof metering !== 'number') return;
-      const now = Date.now();
-      setLevel(Math.min(1, Math.max(0, (metering + 58) / 39)));
-      if (metering > SPEECH_THRESHOLD_DB) {
-        speechSamples.current += 1;
-        if (speechSamples.current < 2) return;
+  function submit(text: string) {
+    const session = current.current;
+    if (!session || session.phase !== 'listening' || session.source !== 'text' || !text.trim()) return false;
+    if (!isLatinText(text)) {
+      setNotice('Please share your dream in English.');
+      return false;
+    }
+    void answerTurn(session, text);
+    return true;
+  }
 
-        heardSpeech.current = true;
-        if (lastSpeechAt.current === null) {
-          const next = dreamNudges[nudgeCount.current];
-          if (next) voice.current?.prepare(next);
-        }
-        lastSpeechAt.current = now;
-      } else {
-        speechSamples.current = 0;
-        if (lastSpeechAt.current !== null && now - lastSpeechAt.current >= SILENCE_MS && nudgeCount.current < dreamNudges.length) {
-          checkSilence.current();
-        }
-      }
-    }, METER_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [capture, muted, phase, recorder]);
+  async function finishSession(session: Session, draft: string) {
+    const result = await takeMicrophone(session, 'finish');
+    if (!live(session)) {
+      if (result?.audioUri) discardRecording(result.audioUri);
+      return;
+    }
+    setLevel(0);
+    setPartial('');
+    if (result?.text && isLatinText(result.text)) {
+      if (result.audioUri) session.clips.push(result.audioUri);
+      appendReply(session, result.text);
+    } else if (result?.audioUri) {
+      discardRecording(result.audioUri);
+    }
+    if (draft.trim()) appendReply(session, draft);
+    await save(session);
+  }
+
+  function finish(draft = '') {
+    const session = current.current;
+    if (!session || session.phase !== 'listening') return false;
+    if (draft.trim() && !isLatinText(draft)) {
+      setNotice('Please share your dream in English.');
+      return false;
+    }
+    transition(session, 'confirming_save');
+    void finishSession(session, draft);
+    return true;
+  }
 
   async function toggleMute() {
-    if (phase !== 'listening' || working.current || !isOpen()) return;
-    working.current = true;
-    const operation = revision.current;
-    const wasPaused = paused.current;
-    paused.current = !wasPaused;
-    setMuted(!wasPaused);
-    try {
-      if (capture !== 'microphone' || !prepared.current) return;
-      if (wasPaused) await resumeRecording(operation);
-      else await runRecorder(async () => {
-        if (!isOpen(operation) || !prepared.current) return;
-        recorder.pause();
-        setLevel(0);
-      });
-    } catch {
-      if (!isOpen(operation)) return;
-      paused.current = wasPaused;
-      setMuted(wasPaused);
-      setNotice('The microphone could not be changed. Try again.');
-    } finally {
-      working.current = false;
+    const session = current.current;
+    if (!session || session.phase !== 'listening' || session.source === 'text') return;
+    if (!session.paused) {
+      await pause(session);
+      return;
+    }
+    session.paused = false;
+    setMuted(false);
+    session.silence = 0;
+    void listen(session);
+  }
+
+  async function switchToText() {
+    const session = current.current;
+    if (!session || session.phase !== 'listening' || session.source === 'text') return;
+    transition(session, 'thinking');
+    const result = await takeMicrophone(session, 'finish');
+    if (!live(session)) {
+      if (result?.audioUri) discardRecording(result.audioUri);
+      return;
+    }
+    setPartial('');
+    useSource(session, 'text');
+    if (result?.text && isLatinText(result.text)) await answerTurn(session, result.text, result.audioUri);
+    else {
+      if (result?.audioUri) discardRecording(result.audioUri);
+      transition(session, 'listening');
     }
   }
 
   async function sample() {
-    if (phase !== 'listening' || working.current || !isOpen()) return;
-    working.current = true;
-    const operation = revision.current;
-    try {
-      const uri = await finishRecording();
-      if (!isOpen(operation)) return;
-      if (uri) discardRecording(uri);
-      pendingFile.current = null;
-      setCapture('sample');
-      setCaption('A red lantern floated across still water.');
-      setNotice('Sample dream ready to save.');
-      await setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
-    } catch {
-      if (isOpen(operation)) setNotice('The sample could not be opened. You can save your recording.');
-    } finally {
-      working.current = false;
-    }
-  }
-
-  async function end(draft = '') {
-    if (closing.current) return;
-    const transcript = capture === 'sample' ? sampleDreamFragments.join('\n') : draft.trim();
-    if (capture === 'text' && !transcript) {
-      setNotice('Write a detail or choose No dream today.');
-      return;
-    }
-    if (capture === 'text' && !isLatinText(transcript)) {
-      setNotice('Write your dream in English to save it.');
-      return;
-    }
-
-    closing.current = true;
-    revision.current += 1;
-    voice.current?.close();
-    setPhase('saving');
-    try {
-      let audioUri: string | undefined;
-      if (capture === 'microphone') {
-        const duration = prepared.current ? recorder.getStatus().durationMillis : 0;
-        const shouldKeep = heardSpeech.current || duration >= 850 || !!pendingFile.current;
-        const uri = await finishRecording();
-        if (uri && shouldKeep) audioUri = await persistRecording(uri);
-        else if (uri) discardRecording(uri);
-        pendingFile.current = null;
-        await setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
-      }
-      if (!live.current) return;
-      if (!audioUri && !transcript) {
-        closing.current = false;
-        setCapture('text');
-        setPhase('listening');
-        setNotice('No speech was captured. You can type a detail or choose No dream today.');
-        return;
-      }
-
-      onRecording({
-        audioUri,
-        transcript: transcript || undefined,
-        demo: capture === 'sample' || (preview && capture === 'text'),
-      });
-    } catch {
-      if (!live.current) return;
-      closing.current = false;
-      setNotice('Your recording could not be saved. Try End Call & Save again.');
-      setPhase('listening');
-    }
+    const session = current.current;
+    if (!session || session.phase !== 'listening' || session.details.length) return;
+    transition(session, 'thinking');
+    await takeMicrophone(session, 'cancel');
+    if (!live(session)) return;
+    setPartial('');
+    useSource(session, 'text');
+    session.demo = true;
+    for (const fragment of sampleDreamFragments) appendReply(session, fragment);
+    await prompt(session, saveQuestion);
   }
 
   async function checkIn() {
-    if (closing.current) return;
-    closing.current = true;
-    revision.current += 1;
-    voice.current?.close();
-    setPhase('saving');
-    const uri = await finishRecording().catch(() => null);
-    if (uri) discardRecording(uri);
-    pendingFile.current = null;
-    await setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
-    if (live.current) onCheckIn();
+    if (checkingIn.current) return;
+    const session = current.current;
+    if (!session) {
+      checkingIn.current = true;
+      callbacks.current.onCheckIn();
+      return;
+    }
+    if (session.phase !== 'listening' || session.details.length) return;
+    checkingIn.current = true;
+    transition(session, 'confirming_save');
+    await takeMicrophone(session, 'cancel');
+    if (live(session)) callbacks.current.onCheckIn();
   }
 
-  return { phase, capture, caption, notice, muted, level, begin, toggleMute, sample, end, checkIn };
+  return { phase, source, caption, notice, partial, muted, level, hasDetails, begin, toggleMute, sample, submit, finish, switchToText, checkIn };
 }

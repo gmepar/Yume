@@ -28,6 +28,21 @@ export type RealmPin = {
   spacing: number;
 };
 
+export function findRealmPin(pins: readonly { id: string; x: number; y: number; diameter: number }[], x: number, y: number, radius: number, pinScale: number) {
+  'worklet';
+  let nearest: string | undefined;
+  let distance = Infinity;
+  for (const pin of pins) {
+    const hitRadius = Math.max(radius, pin.diameter * pinScale / 2);
+    const candidate = (pin.x - x) ** 2 + (pin.y - y) ** 2;
+    if (candidate <= hitRadius * hitRadius && candidate < distance) {
+      distance = candidate;
+      nearest = pin.id;
+    }
+  }
+  return nearest;
+}
+
 export function arrangeRealm(entries: DreamEntry[]) {
   const voidDreams: DreamEntry[] = [];
   const byBiome = new Map<DreamBiome, DreamEntry[]>(realmRegions.map(({ biome }) => [biome, biome === 'Void' ? voidDreams : []]));

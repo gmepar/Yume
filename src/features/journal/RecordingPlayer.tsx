@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight, Pause, Play } from '../../ui/icons';
-import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
+import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 
 const morningRain: number = require('../alarm/assets/morning_rain.wav');
 const inkBars = [6, 11, 16, 11, 21, 27, 22, 13, 17, 24, 30, 25, 19, 12, 21, 25, 28, 18, 11, 17, 24, 17, 11, 7];
@@ -84,10 +84,10 @@ function ClipPlayer({ source, ambient }: { source: AudioSource; ambient: boolean
           ))}
         </View>
         <View style={styles.readoutLine}>
-          <Text accessibilityLiveRegion="polite" style={styles.time}>
+          <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={compactFontScale} style={styles.time}>
             {playbackFailed ? 'Audio is unavailable.' : ambient ? 'Ambient preview' : status.isBuffering ? 'Loading audio…' : 'Voice recording'}
           </Text>
-          {!playbackFailed && <Text style={styles.time}>{time}</Text>}
+          {!playbackFailed && <Text maxFontSizeMultiplier={compactFontScale} style={styles.time}>{time}</Text>}
         </View>
       </View>
     </View>
@@ -116,7 +116,7 @@ export function RecordingPlayer({ clips, ambient = false }: { clips: string[]; a
           >
             <ChevronLeft size={20} color={colors.stone} strokeWidth={1.5} />
           </Pressable>
-          <Text accessibilityLiveRegion="polite" style={styles.time}>Clip {index + 1} of {clips.length}</Text>
+          <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={compactFontScale} style={styles.time}>Clip {index + 1} of {clips.length}</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Next recording clip"

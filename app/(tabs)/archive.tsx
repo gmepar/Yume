@@ -70,7 +70,7 @@ export default function ArchiveScreen() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const contentWidth = Math.min(width - insets.left - insets.right, archiveMaxWidth);
-  const cardWidth = (contentWidth - spacing.gutter * 2 - spacing.cardGap) / 2;
+  const cardWidth = Math.max(0, Math.floor((contentWidth - spacing.gutter * 2 - spacing.cardGap) / 2));
 
   return (
     <Page maxWidth={archiveMaxWidth}>

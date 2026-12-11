@@ -1,16 +1,15 @@
-import { useRouter } from 'expo-router';
+import { Link } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DreamCover } from '../../src/components/DreamCover';
 import { UkiyoCoverArt } from '../../src/components/UkiyoCoverArt';
 import { entryStatusLabel, formatEntryDate, getDreamTitle, groupEntriesByMonth } from '../../src/features/journal/presentation';
 import { type DreamEntry, useYumeStore } from '../../src/store/useYumeStore';
-import { colors, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { ChevronRight, Moon, Phone } from '../../src/ui/icons';
-import { Action, PageTitle } from '../../src/ui/primitives';
+import { Action, PageTitle, useTabScrollPadding } from '../../src/ui/primitives';
 
-function EntryCard({ entry, onOpen }: { entry: DreamEntry; onOpen: () => void }) {
+function EntryCard({ entry }: { entry: DreamEntry }) {
   const title = getDreamTitle(entry);
   const date = formatEntryDate(entry);
   const checkIn = entry.status === 'check-in';
@@ -18,32 +17,31 @@ function EntryCard({ entry, onOpen }: { entry: DreamEntry; onOpen: () => void })
   const excerpt = checkIn ? 'No dream recalled' : entry.analysis?.summary ?? entry.transcript;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[title, date, metadataNote, checkIn && excerpt, entry.demo && 'Sample entry'].filter(Boolean).join(', ')}
-      onPress={onOpen}
-      style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
-    >
-      {!checkIn && <DreamCover entry={entry} scrim style={styles.entryArtwork} />}
-      <View style={styles.entryRow}>
-        {checkIn && <View style={styles.entryIcon}><Moon color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>}
-        <View style={styles.entryBody}>
-          <View style={styles.metadata}>
-            <Text style={styles.metaText}>{date}</Text>
-            {metadataNote && <Text style={styles.metaText}>· {metadataNote}</Text>}
+    <Link href={{ pathname: '/dream/[id]', params: { id: entry.id } }} push asChild>
+      <Pressable
+        accessibilityLabel={[title, date, metadataNote, checkIn && excerpt, entry.demo && 'Sample entry'].filter(Boolean).join(', ')}
+        style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
+      >
+        {!checkIn && <DreamCover entry={entry} scrim style={styles.entryArtwork} />}
+        <View style={styles.entryRow}>
+          {checkIn && <View pointerEvents="none" style={styles.entryIcon}><Moon color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>}
+          <View style={styles.entryBody}>
+            <View style={styles.metadata}>
+              <Text maxFontSizeMultiplier={compactFontScale} style={styles.metaText}>{date}</Text>
+              {metadataNote && <Text maxFontSizeMultiplier={compactFontScale} style={styles.metaText}>· {metadataNote}</Text>}
+            </View>
+            <Text maxFontSizeMultiplier={compactFontScale} numberOfLines={2} style={styles.entryTitle}>{title}</Text>
+            {excerpt ? <Text numberOfLines={2} style={styles.entryDescription}>{excerpt}</Text> : null}
           </View>
-          <Text numberOfLines={2} style={styles.entryTitle}>{title}</Text>
-          {excerpt ? <Text numberOfLines={2} style={styles.entryDescription}>{excerpt}</Text> : null}
+          <View pointerEvents="none"><ChevronRight color={colors.muted} size={sizes.navIcon} strokeWidth={1.5} /></View>
         </View>
-        <ChevronRight color={colors.muted} size={sizes.navIcon} strokeWidth={1.5} />
-      </View>
-    </Pressable>
+      </Pressable>
+    </Link>
   );
 }
 
 export default function JournalScreen() {
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const paddingBottom = useTabScrollPadding();
   const entries = useYumeStore((state) => state.entries);
   const hydrated = useYumeStore((state) => state.hydrated);
   const loadExamples = useYumeStore((state) => state.loadExamples);
@@ -55,18 +53,19 @@ export default function JournalScreen() {
       sections={months}
       keyExtractor={(entry) => entry.id}
       stickySectionHeadersEnabled={false}
-      contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + spacing.scrollBottom }]}
+      contentContainerStyle={[styles.listContent, { paddingBottom }]}
+      contentInsetAdjustmentBehavior="never"
+      keyboardShouldPersistTaps="handled"
+      removeClippedSubviews={false}
       initialNumToRender={5}
       ListHeaderComponent={<PageTitle title="Dream journal" />}
       renderSectionHeader={({ section }) => (
         <View style={styles.monthHeader}>
-          <Text accessibilityRole="header" style={styles.monthLabel}>{section.title}</Text>
-          <View style={styles.hairline} />
+          <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.monthLabel}>{section.title}</Text>
+          <View pointerEvents="none" style={styles.hairline} />
         </View>
       )}
-      renderItem={({ item }) => (
-        <EntryCard entry={item} onOpen={() => router.push({ pathname: '/dream/[id]', params: { id: item.id } })} />
-      )}
+      renderItem={({ item }) => <EntryCard entry={item} />}
       ListEmptyComponent={!hydrated ? (
         <View style={styles.loading} accessibilityLabel="Loading journal" accessibilityRole="progressbar">
           <ActivityIndicator color={colors.stone} />
@@ -77,20 +76,15 @@ export default function JournalScreen() {
             <UkiyoCoverArt id="journal-cover" map_biome="Ocean" mood_score={8} style={styles.emptyArtwork} />
           </View>
           <View style={styles.emptyBody}>
-            <Text accessibilityRole="header" style={styles.emptyTitle}>No entries yet</Text>
+            <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.emptyTitle}>No entries yet</Text>
             <Text style={styles.emptyDescription}>Answer a wake-up call to record a dream or check in for the morning.</Text>
-            <Action
-              icon={Phone}
-              label="Preview Morning Call"
-              primary
-              onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })}
-            />
+            <Action icon={Phone} label="Preview Morning Call" primary href={{ pathname: '/wake-call', params: { demo: '1' } }} />
             <Pressable
               accessibilityRole="button"
               onPress={loadExamples}
               style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
             >
-              <Text style={styles.secondaryText}>Load sample entries</Text>
+              <Text maxFontSizeMultiplier={compactFontScale} style={styles.secondaryText}>Load sample entries</Text>
               <ChevronRight color={colors.stone} size={16} strokeWidth={1.5} />
             </Pressable>
           </View>

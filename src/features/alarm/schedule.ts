@@ -83,11 +83,12 @@ export function getAndroidWakeAlarmAccess() {
 }
 
 export async function openAndroidWakeAlarmSettings(kind: keyof AndroidAlarmAccess) {
-  if (!androidAlarm) return;
+  if (!androidAlarm) return false;
   try {
     await androidAlarm.openSettings(kind);
+    return true;
   } catch {
-    await Linking.openSettings().catch(() => undefined);
+    return Linking.openSettings().then(() => true, () => false);
   }
 }
 

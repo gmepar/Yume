@@ -7,7 +7,7 @@ import { arrangeRealm } from '../../src/features/realm/layout';
 import { RealmCanvas } from '../../src/features/realm/RealmCanvas';
 import { RealmPreview } from '../../src/features/realm/RealmPreview';
 import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { Action } from '../../src/ui/primitives';
 
 type Filter = DreamBiome | 'All';
@@ -48,14 +48,14 @@ export default function RealmScreen() {
     <View style={styles.page}>
       <View style={styles.heading}>
         <View style={styles.headingCopy}>
-          <Text style={styles.kicker}>Emakimono scroll</Text>
-          <Text accessibilityRole="header" style={styles.title}>Realm</Text>
-          <Text style={styles.summary}>{dreamCount} {dreamCount === 1 ? 'dream' : 'dreams'} · {regionsVisited} {regionsVisited === 1 ? 'region' : 'regions'} explored</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.kicker}>Emakimono scroll</Text>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.title}>Realm</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.summary}>{dreamCount} {dreamCount === 1 ? 'dream' : 'dreams'} · {regionsVisited} {regionsVisited === 1 ? 'region' : 'regions'} explored</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Center Scroll" accessibilityHint="Shows all regions and fits the map to the screen."
           onPress={centerScroll} style={({ pressed }) => [styles.reset, pressed && styles.pressed]}>
           <Crosshair color={colors.stone} size={16} strokeWidth={1.5} />
-          <Text style={styles.resetLabel}>Center Scroll</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.resetLabel}>Center Scroll</Text>
         </Pressable>
       </View>
 
@@ -68,7 +68,7 @@ export default function RealmScreen() {
                 <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }}
                   accessibilityLabel={`${label}, ${count} ${count === 1 ? 'dream' : 'dreams'}`}
                   onPress={() => setFilter(label)} style={({ pressed }) => [styles.filter, selected && styles.filterSelected, pressed && styles.pressed]}>
-                  <Text maxFontSizeMultiplier={2} style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
+                  <Text maxFontSizeMultiplier={compactFontScale} style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
                 </Pressable>
               );
             })}

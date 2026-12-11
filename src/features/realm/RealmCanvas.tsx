@@ -1,25 +1,29 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, clamp, useAnimatedStyle, useReducedMotion, useSharedValue, withDecay, withTiming, type SharedValue } from 'react-native-reanimated';
-import { scheduleOnUI } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import Minus from 'lucide-react-native/icons/minus';
 import Plus from 'lucide-react-native/icons/plus';
 import type { DreamBiome } from '../analysis';
 import { formatEntryDate, getDreamTitle } from '../journal/presentation';
-import { colors, fonts, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
-import { realmHeight, realmWidth, type arrangeRealm, type RealmPin } from './layout';
+import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
+import { findRealmPin, realmHeight, realmWidth, type arrangeRealm, type RealmPin } from './layout';
 import { RealmTopography } from './RealmTopography';
 
 type RealmGroups = ReturnType<typeof arrangeRealm>;
 
 const minZoom = 1;
 const maxZoom = 6;
-const filterHeight = sizes.iconButton + spacing.sm * 2;
+const tapSlop = 12;
 
 function travel(base: number, container: number, zoom: number) {
   'worklet';
   return Math.max(0, (base * zoom - container) / 2);
+}
+
+function sealDiameter(spacing: number, unit: number) {
+  return Math.min(spacing * unit * 0.76, 26);
 }
 
 const SealPin = memo(function SealPin({ pin, unit, zoom, onSelect }: {
@@ -28,27 +32,25 @@ const SealPin = memo(function SealPin({ pin, unit, zoom, onSelect }: {
   zoom: SharedValue<number>;
   onSelect: (id: string) => void;
 }) {
-  const diameter = Math.min(pin.spacing * unit * 0.76, 26);
-  const touchSize = Math.min(pin.spacing * unit * 0.96, sizes.iconButton);
+  const diameter = sealDiameter(pin.spacing, unit);
   // Pins grow more slowly than their separation, so zooming exposes crowded seals.
   const magnification = useAnimatedStyle(() => ({ transform: [{ scale: 1 / Math.sqrt(zoom.value) }] }));
-  const top = pin.y * unit - touchSize / 2;
-  const left = pin.x * unit - touchSize / 2;
+  const top = pin.y * unit - diameter / 2;
+  const left = pin.x * unit - diameter / 2;
   return (
-    <Animated.View style={[styles.pin, { top, left, width: touchSize, height: touchSize }, magnification]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${getDreamTitle(pin.entry)}, ${formatEntryDate(pin.entry)}`}
-        accessibilityHint="Opens a preview of this dream."
-        onPress={() => onSelect(pin.entry.id)}
-        style={styles.pinTarget}
-      >
-        {({ pressed }) => (
-          <View style={[styles.seal, { width: diameter, height: diameter }, !pin.entry.analysis && styles.pendingSeal, pressed && styles.sealPressed]}>
-            <Text allowFontScaling={false} style={[styles.glyph, { fontSize: diameter * 0.56, lineHeight: diameter * 0.79 }]}>夢</Text>
-          </View>
-        )}
-      </Pressable>
+    <Animated.View
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={`${getDreamTitle(pin.entry)}, ${formatEntryDate(pin.entry)}`}
+      accessibilityHint="Opens a preview of this dream."
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'activate') onSelect(pin.entry.id); }}
+      pointerEvents="none"
+      style={[styles.pin, { top, left, width: diameter, height: diameter }, magnification]}
+    >
+      <View style={[styles.seal, !pin.entry.analysis && styles.pendingSeal]}>
+        <Text allowFontScaling={false} style={[styles.glyph, { fontSize: diameter * 0.56, lineHeight: diameter * 0.79 }]}>夢</Text>
+      </View>
     </Animated.View>
   );
 });
@@ -62,9 +64,8 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
   onSelect: (id: string) => void;
 }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const { width: frameWidth, height: viewportHeight } = viewport;
-  const frameHeight = Math.max(0, viewportHeight - filterHeight);
-  const centerY = filterHeight + frameHeight / 2;
+  const { width: frameWidth, height: frameHeight } = viewport;
+  const centerY = frameHeight / 2;
   const unit = Math.min(frameWidth / realmWidth, frameHeight / realmHeight);
   const mapWidth = realmWidth * unit;
   const mapHeight = realmHeight * unit;
@@ -80,6 +81,7 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
 
   const counts = useMemo(() => new Map(groups.map(({ region, pins }) => [region.biome, pins.length])), [groups]);
   const pins = useMemo(() => groups.flatMap(({ region, pins: regionPins }) => filter === 'All' || filter === region.biome ? regionPins : []), [filter, groups]);
+  const targets = useMemo(() => pins.map(({ entry, x, y, spacing }) => ({ id: entry.id, x, y, diameter: sealDiameter(spacing, unit) })), [pins, unit]);
   const focusedRegion = groups.find(({ region }) => region.biome === filter)?.region;
 
   useEffect(() => {
@@ -96,7 +98,7 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
   }, [focusedRegion, frameHeight, frameWidth, mapHeight, mapWidth, mapX, mapY, resetSignal, unit, zoom]);
 
   const pan = usePanGesture({
-    minDistance: 6,
+    minDistance: tapSlop,
     averageTouches: true,
     onActivate: () => {
       'worklet';
@@ -147,7 +149,21 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
     },
     onFinalize: () => { 'worklet'; pinchActive.value = false; },
   });
-  const gesture = useSimultaneousGestures(pan, pinch);
+  // Resolve taps on the stationary viewport so transformed native children never compete with the pan.
+  const tap = useTapGesture({
+    maxDistance: tapSlop - 1,
+    enabled: unit > 0 && targets.length > 0,
+    onDeactivate: ({ x, y, canceled }) => {
+      'worklet';
+      if (canceled || pinchActive.value) return;
+      const scale = unit * zoom.value;
+      const mapPointX = realmWidth / 2 + (x - frameWidth / 2 - mapX.value) / scale;
+      const mapPointY = realmHeight / 2 + (y - centerY - mapY.value) / scale;
+      const id = findRealmPin(targets, mapPointX, mapPointY, sizes.iconButton / (2 * scale), Math.sqrt(zoom.value) / scale);
+      if (id) scheduleOnRN(onSelect, id);
+    },
+  });
+  const gesture = useSimultaneousGestures(pan, pinch, tap);
 
   const camera = useAnimatedStyle(() => ({
     transform: [{ translateX: mapX.value }, { translateY: mapY.value }, { scale: zoom.value }],
@@ -169,6 +185,7 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
 
   return (
     <View style={styles.container}>
+      <View style={styles.filters}>{filterBar}</View>
       <View
         style={styles.viewport}
         onLayout={({ nativeEvent: { layout } }) => setViewport((current) => current.width === layout.width && current.height === layout.height ? current : layout)}
@@ -190,10 +207,9 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
             )}
           </View>
         </GestureDetector>
-        <View pointerEvents="box-none" style={styles.filters}>{filterBar}</View>
       </View>
       <View style={styles.console}>
-        <Text style={styles.caption}>{caption}</Text>
+        <Text maxFontSizeMultiplier={compactFontScale} style={styles.caption}>{caption}</Text>
         <View style={styles.zoomControls}>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom out on Realm" onPress={() => changeZoom(1 / 1.4)}
             style={({ pressed }) => [styles.zoomButton, styles.zoomMinus, pressed && styles.zoomPressed]}>
@@ -212,11 +228,11 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
 const styles = StyleSheet.create({
   container: { flex: 1, borderRadius: radii.card, overflow: 'hidden', borderWidth: stroke.hairline, borderColor: colors.hairline, backgroundColor: colors.charcoal },
   viewport: { flex: 1, overflow: 'hidden', backgroundColor: colors.charcoal },
-  filters: { position: 'absolute', top: spacing.sm, left: 0, right: 0, height: sizes.iconButton },
+  filters: { paddingVertical: spacing.sm },
   scroll: { position: 'absolute' },
   pin: { position: 'absolute', zIndex: 1 },
-  pinTarget: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   seal: {
+    flex: 1,
     borderWidth: stroke.hairline,
     borderColor: colors.hairline,
     borderRadius: spacing.xs,
@@ -226,7 +242,6 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '-8deg' }],
   },
   pendingSeal: { backgroundColor: colors.ink, borderColor: colors.shuSoft },
-  sealPressed: { backgroundColor: colors.shuSoft },
   glyph: { color: colors.washi, fontFamily: fonts.serifBold },
   console: { borderTopWidth: stroke.hairline, borderTopColor: colors.hairline, backgroundColor: colors.charcoal, flexDirection: 'row', alignItems: 'center', minHeight: sizes.iconButton },
   caption: { ...typography.meta, flex: 1, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.sm },

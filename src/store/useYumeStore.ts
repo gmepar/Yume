@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { RingtoneId } from '../features/alarm/schedule';
-import { analyzeDream, isDreamCloudEnabled, isLatinText, syncDreamEntry, type DreamAnalysis, type DreamPersona, transcribeDream } from '../features/analysis';
+import { analyzeDream, isDreamCloudEnabled, isLatinText, syncDreamEntry, transcribeDream, type DreamAnalysis, type DreamMessage, type DreamPersona } from '../features/analysis';
 import { exampleEntries } from '../features/journal/examples';
 
 export type DreamEntry = {
@@ -12,6 +12,7 @@ export type DreamEntry = {
   localDate: string;
   status: 'pending' | 'analyzing' | 'complete' | 'check-in' | 'error';
   transcript?: string;
+  messages?: DreamMessage[];
   audioUri?: string;
   audioUris?: string[];
   analysis?: DreamAnalysis;
@@ -24,6 +25,7 @@ export type DreamEntry = {
 };
 
 type Recording = Pick<DreamEntry, 'audioUri' | 'audioUris' | 'transcript' | 'demo'>;
+type Conversation = Required<Pick<DreamEntry, 'messages' | 'transcript' | 'analysis'>> & Pick<Recording, 'audioUris' | 'demo'>;
 
 export type WakeAlarm = {
   enabled: boolean;
@@ -44,6 +46,7 @@ type YumeState = {
   setAlarm: (alarm: WakeAlarm) => void;
   addCheckIn: () => string;
   addRecording: (recording: Recording) => string;
+  saveConversation: (conversation: Conversation) => Promise<string>;
   loadExamples: () => void;
   saveReflection: (id: string, text: string) => boolean;
   logRealityCheck: () => void;
@@ -84,12 +87,29 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     set((state) => ({ entries: state.entries.map((entry) => entry.id === id ? { ...entry, ...changes } : entry) }));
   };
 
-  const createEntry = (changes: Omit<DreamEntry, 'id' | 'createdAt' | 'localDate'>) => {
+  const newEntry = (changes: Omit<DreamEntry, 'id' | 'createdAt' | 'localDate'>): DreamEntry => {
     const now = new Date();
-    const entry = { id: randomUUID(), createdAt: now.toISOString(), localDate: localDateKey(now), ...changes };
-    set((state) => ({ entries: [entry, ...state.entries] }));
+    return { id: randomUUID(), createdAt: now.toISOString(), localDate: localDateKey(now), ...changes };
+  };
+
+  const appendEntry = (entry: DreamEntry) => set((state) => ({ entries: [entry, ...state.entries] }));
+  const createEntry = (changes: Omit<DreamEntry, 'id' | 'createdAt' | 'localDate'>) => {
+    const entry = newEntry(changes);
+    appendEntry(entry);
     return entry.id;
   };
+
+  async function refineConversation(entry: DreamEntry, transcript: string) {
+    try {
+      const { analysis } = await analyzeDream({ transcript, generateArt: false, entryId: entry.id });
+      updateEntry(entry.id, { analysis });
+    } catch {
+      // The on-device reading remains usable if the cloud is unavailable.
+    } finally {
+      syncInProgress.delete(entry.id);
+    }
+    await get().syncEntry(entry.id);
+  }
 
   return {
     hydrated: false,
@@ -105,6 +125,23 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
       return createEntry({ status: 'check-in', syncStatus: 'pending' });
     },
     addRecording: (recording) => createEntry({ ...recording, status: 'pending', syncStatus: recording.demo ? undefined : 'pending' }),
+    saveConversation: async (conversation) => {
+      const transcript = conversation.transcript.trim();
+      if (!isLatinText(transcript)) throw new Error('Add an English dream note before saving.');
+      const sync = isDreamCloudEnabled && !conversation.demo;
+      const entry = newEntry({ ...conversation, transcript, status: 'complete', syncStatus: sync ? 'pending' : undefined });
+      if (sync) syncInProgress.add(entry.id);
+      try {
+        // The persisted store returns the storage write so the call can wait before confirming.
+        await appendEntry(entry);
+      } catch (error) {
+        syncInProgress.delete(entry.id);
+        await Promise.resolve(set((state) => ({ entries: state.entries.filter((item) => item.id !== entry.id) }))).catch(() => undefined);
+        throw error;
+      }
+      if (sync) void refineConversation(entry, transcript);
+      return entry.id;
+    },
     loadExamples: () => set((state) => ({
       entries: [...state.entries, ...exampleEntries.filter((example) => !state.entries.some((entry) => entry.id === example.id))],
     })),

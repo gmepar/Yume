@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
+import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 
 const weekdays = [
   { index: 1, name: 'Monday', label: 'Mo' },
@@ -30,8 +30,8 @@ export function WeekdayPills({ value, disabled, onChange }: {
             onPress={() => onChange(checked ? value.filter((day) => day !== index) : [...value, index])}
             style={({ pressed }) => [styles.day, pressed && styles.pressed]}
           >
-            <View style={[styles.pill, checked && styles.selected]}>
-              <Text style={[styles.label, checked && styles.selectedLabel]}>{label}</Text>
+            <View pointerEvents="none" style={[styles.pill, checked && styles.selected]}>
+              <Text maxFontSizeMultiplier={compactFontScale} style={[styles.label, checked && styles.selectedLabel]}>{label}</Text>
             </View>
           </Pressable>
         );

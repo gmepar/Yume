@@ -1,13 +1,20 @@
+import { Link, type Href } from 'expo-router';
 import type { LucideIcon } from 'lucide-react-native';
 import type { PropsWithChildren } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
+import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
+
+export function useTabScrollPadding() {
+  const { bottom } = useSafeAreaInsets();
+  return bottom + sizes.tabBar + spacing.section;
+}
 
 export function Page({ children, maxWidth = 1160 }: PropsWithChildren<{ maxWidth?: number }>) {
-  const { bottom } = useSafeAreaInsets();
+  const paddingBottom = useTabScrollPadding();
   return (
-    <ScrollView style={styles.viewport} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.scroll, { paddingBottom: bottom + spacing.scrollBottom }]}>
+    <ScrollView style={styles.viewport} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.scroll, { paddingBottom }]}>
       <View style={[styles.page, { maxWidth }]}>{children}</View>
     </ScrollView>
   );
@@ -16,8 +23,8 @@ export function Page({ children, maxWidth = 1160 }: PropsWithChildren<{ maxWidth
 export function PageTitle({ eyebrow, title, description }: { eyebrow?: string; title: string; description?: string }) {
   return (
     <View style={styles.titleBlock}>
-      {eyebrow && <Text style={typography.label}>{eyebrow}</Text>}
-      <Text accessibilityRole="header" style={typography.screenTitle}>{title}</Text>
+      {eyebrow && <Text maxFontSizeMultiplier={compactFontScale} style={typography.label}>{eyebrow}</Text>}
+      <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={typography.screenTitle}>{title}</Text>
       {description && <Text style={typography.body}>{description}</Text>}
     </View>
   );
@@ -27,16 +34,19 @@ export function Surface({ children, style }: PropsWithChildren<{ style?: StylePr
   return <View style={[styles.surface, style]}>{children}</View>;
 }
 
-export function Action({ label, onPress, icon: Icon, disabled, primary = false, ghost = false, style }: {
-  label: string; onPress: () => void; icon?: LucideIcon; disabled?: boolean; primary?: boolean; ghost?: boolean; style?: StyleProp<ViewStyle>;
-}) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+type ActionProps = {
+  label: string; icon?: LucideIcon; disabled?: boolean; primary?: boolean; ghost?: boolean; style?: StyleProp<ViewStyle>;
+} & ({ onPress: () => void; href?: never } | { href: Href; onPress?: never });
+
+export function Action({ label, onPress, href, icon: Icon, disabled, primary = false, ghost = false, style }: ActionProps) {
+  const button = (
+    <Pressable accessibilityRole={href ? 'link' : 'button'} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [styles.action, primary ? styles.actionPrimary : ghost ? styles.actionGhost : styles.actionMuted, style, disabled && styles.disabled, pressed && styles.pressed]}>
-      {Icon && <Icon size={sizes.navIcon} color={primary ? colors.sumi : colors.stone} strokeWidth={1.5} />}
-      <Text style={[styles.actionLabel, primary && styles.actionPrimaryLabel]}>{label}</Text>
+      {Icon && <View pointerEvents="none"><Icon size={sizes.navIcon} color={primary ? colors.sumi : colors.stone} strokeWidth={1.5} /></View>}
+      <Text maxFontSizeMultiplier={compactFontScale} style={[styles.actionLabel, primary && styles.actionPrimaryLabel]}>{label}</Text>
     </Pressable>
   );
+  return href && !disabled ? <Link href={href} asChild>{button}</Link> : button;
 }
 
 export const pageText = StyleSheet.create({

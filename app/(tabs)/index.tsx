@@ -1,11 +1,10 @@
-import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { saveWakeAlarm } from '../../src/features/alarm/saveWakeAlarm';
 import { WeekdayPills } from '../../src/features/alarm/WeekdayPills';
 import { currentStreak, dateWithOffset, trackedDates, useYumeStore, type WakeAlarm } from '../../src/store/useYumeStore';
-import { colors, fonts, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { colors, compactFontScale, fonts, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { ArrowRight, Phone } from '../../src/ui/icons';
 import { Action, Page } from '../../src/ui/primitives';
 
@@ -44,7 +43,7 @@ function Horizon() {
 }
 
 export default function HomeScreen() {
-  const router = useRouter();
+  const { width } = useWindowDimensions();
   const alarm = useYumeStore((state) => state.alarm);
   const hydrated = useYumeStore((state) => state.hydrated);
   const entries = useYumeStore((state) => state.entries);
@@ -87,24 +86,26 @@ export default function HomeScreen() {
 
   const streak = currentStreak(dates, now);
   const time = `${String(alarm.hour).padStart(2, '0')}:${String(alarm.minute).padStart(2, '0')}`;
+  const clockFontSize = Math.min(82, (width - 2 * spacing.gutter) * 0.24);
 
   return (
     <Page maxWidth={480}>
       <View style={styles.header}>
-        <Text style={styles.eyebrow}>{longDate.format(now)}</Text>
-        <Text accessibilityRole="header" style={styles.title}>Rest</Text>
+        <Text maxFontSizeMultiplier={compactFontScale} style={styles.eyebrow}>{longDate.format(now)}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.title}>Rest</Text>
       </View>
 
       <View style={styles.clock}>
         <Horizon />
-        <Text style={styles.eyebrow}>Wake time</Text>
-        <Text accessibilityLabel={`Wake time ${time}`} maxFontSizeMultiplier={1.35} style={styles.time}>{time}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.schedule}>{saving ? 'Updating alarm…' : nextWakeLabel(alarm, now)}</Text>
+        <Text maxFontSizeMultiplier={compactFontScale} style={styles.eyebrow}>Wake time</Text>
+        <Text accessibilityLabel={`Wake time ${time}`} maxFontSizeMultiplier={compactFontScale}
+          style={[styles.time, { fontSize: clockFontSize, lineHeight: Math.ceil(clockFontSize * 1.14) }]}>{time}</Text>
+        <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={compactFontScale} style={styles.schedule}>{saving ? 'Updating alarm…' : nextWakeLabel(alarm, now)}</Text>
       </View>
 
       <View style={styles.alarm}>
         <View style={styles.setting}>
-          <Text style={styles.settingLabel}>Repeat alarm</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.settingLabel}>Repeat alarm</Text>
           <Switch
             accessibilityLabel="Repeat alarm"
             value={alarm.enabled}
@@ -121,16 +122,14 @@ export default function HomeScreen() {
       </View>
 
       <View style={styles.actions}>
-        <Action icon={ArrowRight} label={alarm.enabled ? 'Edit wake alarm' : 'Set wake alarm'} primary
-          onPress={() => router.navigate('/alarm')} />
-        <Action icon={Phone} label="Preview Morning Call" ghost
-          onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })} />
+        <Action icon={ArrowRight} label={alarm.enabled ? 'Edit wake alarm' : 'Set wake alarm'} primary href="/alarm" />
+        <Action icon={Phone} label="Preview Morning Call" ghost href={{ pathname: '/wake-call', params: { demo: '1' } }} />
       </View>
 
       {streak > 0 && (
         <View accessible accessibilityLabel={`${streak} ${streak === 1 ? 'day' : 'days'} in your morning streak`} style={styles.streak}>
-          <Text style={styles.eyebrow}>Morning streak</Text>
-          <Text style={styles.streakCount}>{streak} {streak === 1 ? 'day' : 'days'}</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.eyebrow}>Morning streak</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.streakCount}>{streak} {streak === 1 ? 'day' : 'days'}</Text>
         </View>
       )}
     </Page>

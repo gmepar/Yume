@@ -17,8 +17,8 @@
     },
     "android": {
       "package": "com.gmepar.yume",
-      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.VIBRATE"],
-      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#0E0F12" }
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.VIBRATE", "android.permission.RECORD_AUDIO"],
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#953D32", "monochromeImage": "./assets/monochrome-icon.png" }
     },
     "plugins": [
       "expo-router",

@@ -12,7 +12,7 @@ export function DreamCover({ entry, scrim = false, style }: { entry: DreamEntry;
   const remoteVisible = !!uri && loadedUri === uri;
 
   return (
-    <View style={[styles.cover, style]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+    <View pointerEvents="none" style={[styles.cover, style]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
       {!remoteVisible && (
         <UkiyoCoverArt
           id={entry.id}

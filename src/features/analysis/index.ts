@@ -11,7 +11,9 @@ import {
   maxAudioBytes,
   parseDreamAnalysis,
   type DreamAnalysis,
+  type DreamPersona,
 } from '../../../supabase/functions/_shared/analysis';
+import { maxDreamReplyLength, type DreamMessage } from '../../../supabase/functions/_shared/call-script';
 import type { DreamEntry } from '../../store/useYumeStore';
 import { getDemoAnalysis } from './demo';
 import { isCloudConfigured, requireCloudSession, supabase } from './supabase';
@@ -19,6 +21,7 @@ import { isCloudConfigured, requireCloudSession, supabase } from './supabase';
 export { dreamBiomes, dreamOmens, isLatinText, parseDreamAnalysis } from '../../../supabase/functions/_shared/analysis';
 export type { DreamAnalysis, DreamBiome, DreamOmen, DreamPersona } from '../../../supabase/functions/_shared/analysis';
 export { dreamGreeting, dreamNudges } from '../../../supabase/functions/_shared/call-script';
+export type { DreamMessage } from '../../../supabase/functions/_shared/call-script';
 export { sampleDreamFragments } from './demo';
 export { isCloudConfigured } from './supabase';
 export const isDreamCloudEnabled = isCloudConfigured;
@@ -62,13 +65,39 @@ async function invoke(body: Record<string, unknown>, signal?: AbortSignal): Prom
   return data;
 }
 
-export async function transcribeDream(audioUri: string) {
+export async function transcribeDream(audioUri: string, signal?: AbortSignal) {
   const recording = await readRecording(audioUri);
-  const data = await invoke({ action: 'transcribe', ...recording });
+  const data = await invoke({ action: 'transcribe', ...recording }, signal);
   if (data.language !== 'en' || (data.transcript !== '' && !isLatinText(data.transcript))) {
     throw new Error('The transcription service returned an unexpected response.');
   }
   return { transcript: data.transcript, language: 'en' as const };
+}
+
+export async function getDreamFollowUp(messages: readonly DreamMessage[], persona: DreamPersona, signal?: AbortSignal) {
+  if (!isCloudConfigured || signal?.aborted) return undefined;
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timeout = setTimeout(cancel, 6_000);
+  const canceled = new Promise<undefined>((resolve) => {
+    controller.signal.addEventListener('abort', () => resolve(undefined), { once: true });
+  });
+  signal?.addEventListener('abort', cancel, { once: true });
+
+  try {
+    const response = await Promise.race([
+      invoke({ action: 'reply', messages, persona }, controller.signal),
+      canceled,
+    ]);
+    const line = response?.reply;
+    return isLatinText(line) && line.length <= maxDreamReplyLength ? line.trim() : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 export async function analyzeDream({ transcript, generateArt = true, entryId, demo = false }: AnalysisRequest): Promise<{ analysis: DreamAnalysis } & ArtResult> {

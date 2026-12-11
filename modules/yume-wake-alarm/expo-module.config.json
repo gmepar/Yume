@@ -1,6 +1,9 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["expo.modules.yumewakealarm.WakeAlarmModule"]
+    "modules": [
+      "expo.modules.yumewakealarm.WakeAlarmModule",
+      "expo.modules.yumewakealarm.DreamSpeechModule"
+    ]
   }
 }
