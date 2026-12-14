@@ -1,9 +1,10 @@
 import { AudioLines, Check, Cloud, Moon, Sparkles } from '../src/ui/icons';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { isDreamCloudEnabled, type DreamPersona } from '../src/features/analysis';
 import { useYumeStore } from '../src/store/useYumeStore';
-import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
+import { colors, compactFontScale, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
 import { pageText, Surface } from '../src/ui/primitives';
+import { VoiceControls } from '../src/features/call/VoiceControls';
 import { StackPage } from '../src/ui/StackPage';
 
 const personas = [
@@ -12,13 +13,13 @@ const personas = [
 ] satisfies Array<{ id: DreamPersona; name: string; description: string; Icon: typeof Moon }>;
 
 export default function SettingsScreen() {
-  const { width } = useWindowDimensions();
   const persona = useYumeStore((state) => state.persona);
   const setPersona = useYumeStore((state) => state.setPersona);
 
   return (
-    <StackPage title="Settings" maxWidth={900}>
-      <View style={[styles.layout, width >= 870 && styles.layoutWide]}>
+    <StackPage title="Settings">
+      <View style={styles.layout}>
+        <Surface><VoiceControls /></Surface>
         <Surface style={styles.panel}>
           <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Call persona</Text></View>
           <View style={styles.choices}>
@@ -26,7 +27,7 @@ export default function SettingsScreen() {
               const checked = persona === id;
               return (
                 <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked }} onPress={() => setPersona(id)}
-                  style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.pressed]}>
+                  style={[styles.choice, checked && styles.selected]}>
                   <View pointerEvents="none" style={styles.icon}><Icon color={checked ? colors.washi : colors.stone} size={sizes.navIcon} strokeWidth={1.5} /></View>
                   <View style={styles.choiceCopy}><Text maxFontSizeMultiplier={compactFontScale} style={pageText.label}>{name}</Text><Text style={pageText.body}>{description}</Text></View>
                   <View pointerEvents="none" style={[styles.radio, checked && styles.checked]}>{checked && <Check size={spacing.cardGap} color={colors.sumi} strokeWidth={1.8} />}</View>
@@ -35,17 +36,11 @@ export default function SettingsScreen() {
             })}
           </View>
         </Surface>
-        <View style={styles.details}>
-          <Surface style={styles.panel}>
-            <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Voice</Text></View>
-            <Text style={pageText.body}>Yume asks questions in English. Take your time between replies, then say “save it” or tap Finish &amp; Save.</Text>
-          </Surface>
-          <Surface style={styles.panel}>
-            <View style={styles.heading}><Cloud size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Dream storage</Text></View>
-            <Text style={pageText.body}>{isDreamCloudEnabled ? 'Yume saves dreams on this device first. The cloud service adds analysis and syncs entries when connected.' : 'Your journal and dream readings stay on this device.'}</Text>
-            <Text maxFontSizeMultiplier={compactFontScale} style={styles.value}>{isDreamCloudEnabled ? 'Cloud configured' : 'On-device journal'}</Text>
-          </Surface>
-        </View>
+        <Surface style={styles.panel}>
+          <View style={styles.heading}><Cloud size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Dream storage</Text></View>
+          <Text style={pageText.body}>{isDreamCloudEnabled ? 'Yume saves dreams on this device first. The cloud service adds analysis and syncs entries when connected.' : 'Your journal and dream readings stay on this device.'}</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.value}>{isDreamCloudEnabled ? 'Cloud configured' : 'On-device journal'}</Text>
+        </Surface>
       </View>
     </StackPage>
   );
@@ -53,17 +48,14 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   layout: { gap: spacing.cardGap },
-  layoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.gutter },
-  panel: { flex: 1, gap: spacing.md },
-  details: { flex: 1, gap: spacing.cardGap },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  panel: { gap: spacing.md },
+  heading: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   choices: { gap: spacing.cardGap },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.cardGap, minHeight: sizes.action, backgroundColor: colors.sumi, borderRadius: radii.panel, borderWidth: stroke.hairline, borderColor: colors.hairline },
+  choice: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.cardGap, minHeight: sizes.action, backgroundColor: colors.sumi, borderRadius: radii.panel, borderWidth: stroke.hairline, borderColor: colors.hairline },
   selected: { backgroundColor: colors.ink },
   choiceCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   icon: { width: sizes.navIcon, alignItems: 'center', justifyContent: 'center' },
   radio: { width: sizes.navIcon, height: sizes.navIcon, borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.stone, alignItems: 'center', justifyContent: 'center' },
   checked: { backgroundColor: colors.washi, borderColor: colors.washi },
   value: typography.meta,
-  pressed: { opacity: opacity.pressed },
 });
