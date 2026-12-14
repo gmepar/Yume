@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: latest-apk
@@ -32,6 +32,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci || npm install
+
+      - name: Check types and startup regressions
+        run: |
+          npx tsc --noEmit
+          npm test
 
       - name: Generate the Android project
         run: npx expo prebuild --platform android --clean --no-install
@@ -59,8 +64,24 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk Yume.apk
           apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           test -x "$apksigner"
-          "$apksigner" verify --verbose Yume.apk
-          unzip -p Yume.apk assets/index.android.bundle > /dev/null
+          "$apksigner" verify --verbose --print-certs Yume.apk
+          "$(dirname "$apksigner")/aapt2" dump badging Yume.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.gmepar.yume'" "$RUNNER_TEMP/badging.txt"
+          grep -F "launchable-activity: name='com.gmepar.yume.MainActivity'" "$RUNNER_TEMP/badging.txt"
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("Yume.apk") as apk:
+              assert apk.testzip() is None, "Corrupt APK"
+              bundle = apk.read("assets/index.android.bundle")
+              assert bundle[:8].hex() == "c61fbc03c103191f", "Missing Hermes bytecode"
+              print(f"Verified {len(bundle)} bytes of Hermes bytecode")
+              for abi in ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]:
+                  for library in ["reactnative", "hermesvm", "expo-modules-core", "reanimated", "worklets", "gesturehandler"]:
+                      with apk.open(f"lib/{abi}/lib{library}.so") as lib:
+                          assert lib.read(4) == b"\x7fELF", library
+                  print(f"Verified startup libraries for {abi}")
+          PY
+          sha256sum Yume.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -69,6 +90,76 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  launch:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Yume.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Fetch the previous release for an in-place update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release download latest-apk --repo "$GITHUB_REPOSITORY" --pattern Yume.apk --output previous.apk; then
+            sha256sum previous.apk
+            apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+            for apk in Yume.apk previous.apk; do
+              "$apksigner" verify --print-certs "$apk" | grep 'certificate SHA-256 digest:' > "$apk.signer"
+            done
+            diff previous.apk.signer Yume.apk.signer
+            echo 'YUME_BASELINE=previous.apk' >> "$GITHUB_ENV"
+          else
+            echo "::warning::Previous release unavailable. Testing a clean installation only."
+          fi
+
+      - name: Launch the signed APK on Android 15
+        env:
+          YUME_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install 'emulator' "$image"
+          echo no | avdmanager create avd --name yume --package "$image" --device pixel_5 --force
+          adb start-server
+          log="$RUNNER_TEMP/emulator.log"
+          "$ANDROID_HOME/emulator/emulator" -avd yume -accel on -gpu software -no-window -no-snapshot -no-audio -no-boot-anim > "$log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          for i in {1..150}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            if ! kill -0 "$emulator_pid" || [[ $i == 150 ]]; then tail -100 "$log"; exit 1; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$setting" 0
+          done
+          adb shell settings put global hide_error_dialogs 1
+          args=()
+          if [[ -n "${YUME_BASELINE:-}" ]]; then args+=(--baseline "$YUME_BASELINE"); fi
+          python3 scripts/android-launch-smoke.py Yume.apk "${args[@]}"
+
+  publish:
+    needs: launch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Yume.apk
       - name: Publish the downloadable APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
