@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, PixelRatio, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { sharePostcard } from '../features/journal/postcard';
 import { formatEntryDate, getDreamTitle } from '../features/journal/presentation';
 import type { DreamEntry } from '../store/useYumeStore';
 import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
@@ -18,7 +19,7 @@ function postcardQuote(entry: DreamEntry) {
 
 export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry; visible: boolean; onClose: () => void }) {
   const cardRef = useRef<ViewInstance>(null);
-  const cardSize = useRef({ width: 0, height: 0 });
+  const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const sharing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -44,22 +45,7 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
 
     try {
       try {
-        const sharingModule = await import('expo-sharing');
-        const card = cardRef.current;
-        const { width, height } = cardSize.current;
-        if (card && width > 0 && height > 0 && await sharingModule.isAvailableAsync()) {
-          const { captureRef } = await import('react-native-view-shot');
-          // ViewShot measures captures in points on iOS and in pixels on Android.
-          const outputWidth = Platform.OS === 'ios' ? 960 / PixelRatio.get() : 960;
-          const uri = await captureRef(card, {
-            result: 'tmpfile',
-            format: 'png',
-            width: outputWidth,
-            height: Math.round(outputWidth * height / width),
-          });
-          await sharingModule.shareAsync(uri, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Share your dream postcard' });
-          return;
-        }
+        if (cardRef.current && await sharePostcard(cardRef.current, cardSize)) return;
       } catch {
         // Older development builds may be missing the capture or file sharing module.
       }
@@ -86,12 +72,12 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
                 <X color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />
               </Pressable>
             </View>
-            <ScrollView bounces={false} style={styles.scroll} contentInsetAdjustmentBehavior="never"
+            <ScrollView bounces={false} removeClippedSubviews={false} style={styles.scroll} contentInsetAdjustmentBehavior="never"
               showsVerticalScrollIndicator={false} contentContainerStyle={styles.preview}>
               <View
                 ref={cardRef}
                 collapsable={false}
-                onLayout={(event) => { cardSize.current = event.nativeEvent.layout; }}
+                onLayout={(event) => setCardSize(event.nativeEvent.layout)}
                 style={styles.postcard}
               >
                 <View style={styles.frame}>
@@ -99,7 +85,7 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
                   <View style={styles.copy}>
                     <Text maxFontSizeMultiplier={compactFontScale} style={styles.date}>{metadata}</Text>
                     <Text maxFontSizeMultiplier={compactFontScale} style={typography.screenTitle}>{title}</Text>
-                    <Text style={styles.quote}>{quote}</Text>
+                    <Text maxFontSizeMultiplier={compactFontScale} style={styles.quote}>{quote}</Text>
                     {omen && <Text maxFontSizeMultiplier={compactFontScale} style={styles.omen}>{omen} omen</Text>}
                   </View>
                   <View style={styles.footer}>
@@ -112,7 +98,7 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
             </ScrollView>
             <View style={styles.actions}>
               {notice ? <Text accessibilityLiveRegion="polite" style={typography.body}>{notice}</Text> : null}
-              <Action icon={Share2} primary label={busy ? 'Preparing postcard…' : 'Share postcard'} disabled={busy} onPress={() => void shareCard()} />
+              <Action icon={Share2} primary label={busy ? 'Preparing postcard…' : 'Share postcard'} disabled={busy || cardSize.width === 0} onPress={() => void shareCard()} />
             </View>
           </SafeAreaView>
         </SafeAreaView>
@@ -129,12 +115,12 @@ const styles = StyleSheet.create({
   toolbarTitle: { flexShrink: 1 },
   close: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.ink },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  preview: { alignItems: 'center', paddingBottom: spacing.section },
+  preview: { width: '100%', alignItems: 'center', paddingBottom: spacing.section },
   actions: { gap: spacing.sm, paddingBottom: spacing.section },
-  postcard: { width: '100%', maxWidth: 400, backgroundColor: colors.sumi, padding: spacing.sm, borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.card },
+  postcard: { flexShrink: 0, width: '100%', maxWidth: 400, backgroundColor: colors.sumi, padding: spacing.sm, borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.card },
   frame: { borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.panel, overflow: 'hidden' },
-  art: { aspectRatio: 16 / 10 },
-  copy: { alignItems: 'flex-start', paddingHorizontal: spacing.gutter, paddingTop: spacing.gutter, gap: spacing.sm },
+  art: { aspectRatio: 4 / 3 },
+  copy: { width: '100%', alignItems: 'flex-start', paddingHorizontal: spacing.gutter, paddingTop: spacing.gutter, gap: spacing.sm },
   date: { ...typography.label, ...typography.tabular },
   quote: typography.body,
   omen: { ...typography.label, marginTop: spacing.xs, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.xs, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.pill, color: colors.shuSoft, backgroundColor: colors.shuWash },
