@@ -33,11 +33,6 @@ class WakeAlarmModule : Module() {
     Events("onAlarm")
 
     OnStartObserving("onAlarm") {
-      // Revoking exact access kills the app and removes exact alarms. On next launch,
-      // restore an inexact fallback until the system broadcasts a fresh grant.
-      runCatching<Unit> {
-        if (!WakeAlarmScheduler.canScheduleExactly(context)) WakeAlarmScheduler.restore(context)
-      }.onFailure { Log.w("YumeWakeAlarm", "Could not restore alarm access", it) }
       WakeAlarmScheduler.presentInApp = { alarm ->
         val activity = appContext.currentActivity
         val locked = context.service<KeyguardManager>().isKeyguardLocked
@@ -50,11 +45,21 @@ class WakeAlarmModule : Module() {
     OnStopObserving("onAlarm") { WakeAlarmScheduler.presentInApp = null }
     OnDestroy { WakeAlarmScheduler.presentInApp = null }
 
+    // Do not read preferences or contact AlarmManager on the listener registration path.
+    AsyncFunction<Unit>("restoreIfNeeded") {
+      val app = appContext.reactContext
+      if (app != null && !WakeAlarmScheduler.canScheduleExactly(app)) WakeAlarmScheduler.restore(app)
+    }
+
+    AsyncFunction("reset") { WakeAlarmScheduler.reset(context) }
+
     Function("getAccess") {
-      mapOf(
-        "exact" to WakeAlarmScheduler.canScheduleExactly(context),
-        "fullScreen" to WakeAlarmScheduler.canPresentFullScreen(context)
-      )
+      appContext.reactContext?.let { app ->
+        mapOf(
+          "exact" to WakeAlarmScheduler.canScheduleExactly(app),
+          "fullScreen" to WakeAlarmScheduler.canPresentFullScreen(app)
+        )
+      }
     }
 
     AsyncFunction("openSettings") { kind: String ->
@@ -141,12 +146,18 @@ internal data class WakeAlarm(
       return runCatching {
         val record = JSONObject(value)
         val weekdays = record.getJSONArray("weekdays")
+        require(weekdays.length() <= 7)
         WakeAlarm(
           record.getString("id"), record.getString("ringtone"), record.getString("sound"),
           record.getInt("hour"), record.getInt("minute"),
           (0 until weekdays.length()).map { weekdays.getInt(it) }.toSet(), record.getLong("timestamp"),
           record.optBoolean("chime", true), record.optBoolean("vibrate", true)
-        )
+        ).also { alarm ->
+          require(alarm.id.startsWith(ANDROID_ALARM_PREFIX))
+          require(alarm.hour in 0..23 && alarm.minute in 0..59)
+          require(alarm.weekdays.all { it in 0..6 })
+          require(alarm.timestamp > 0L || alarm.weekdays.isNotEmpty())
+        }
       }.getOrNull()
     }
   }
@@ -191,6 +202,18 @@ internal object WakeAlarmScheduler {
     dismissAlert(context, id)
   }
 
+  @Synchronized
+  fun reset(context: Context) {
+    val preferences = state(context)
+    preferences.all.keys.map { it.substringAfter('.') }
+      .filter { it.startsWith(ANDROID_ALARM_PREFIX) }.toSet().forEach { id ->
+        runCatching { cancel(context, id) }
+          .onFailure { Log.w("YumeWakeAlarm", "Could not cancel a wake-up alarm", it) }
+      }
+    // Only this module's private alarm schedules and one-use launch tokens.
+    preferences.edit().clear().commit()
+  }
+
   fun dismissAlert(context: Context, id: String) {
     context.service<NotificationManager>().cancel(id, ALARM_NOTIFICATION_ID)
     state(context).edit().remove("launch.$id").apply()
@@ -215,8 +238,9 @@ internal object WakeAlarmScheduler {
 
   @Synchronized
   fun restore(context: Context) {
-    state(context).all.filterKeys { it.startsWith("alarm.") }.values.forEach { value ->
+    state(context).all.filterKeys { it.startsWith("alarm.") }.forEach { (key, value) ->
       val alarm = WakeAlarm.decode(value as? String) ?: return@forEach
+      if (key != "alarm.${alarm.id}") return@forEach
       runCatching { scheduleNext(context, alarm) }
         .onFailure { Log.w("YumeWakeAlarm", "Could not restore a wake-up alarm", it) }
     }
@@ -224,7 +248,8 @@ internal object WakeAlarmScheduler {
 
   @Synchronized
   fun ring(context: Context, id: String) {
-    val alarm = WakeAlarm.decode(state(context).getString("alarm.$id", null)) ?: return
+    val alarm = WakeAlarm.decode(state(context).all["alarm.$id"] as? String) ?: return
+    if (alarm.id != id) return
     if (alarm.timestamp == 0L) {
       // An error re-arming tomorrow should never swallow the alert due now.
       runCatching { scheduleNext(context, alarm) }
@@ -288,10 +313,14 @@ internal object WakeAlarmScheduler {
 
 class WakeAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    if (intent.action == ALARM_ACTION) {
-      intent.data?.schemeSpecificPart?.let { WakeAlarmScheduler.ring(context, it) }
-    } else {
-      WakeAlarmScheduler.restore(context)
+    try {
+      if (intent.action == ALARM_ACTION) {
+        intent.data?.schemeSpecificPart?.let { WakeAlarmScheduler.ring(context, it) }
+      } else {
+        WakeAlarmScheduler.restore(context)
+      }
+    } catch (error: RuntimeException) {
+      Log.w("YumeWakeAlarm", "Alarm delivery unavailable", error)
     }
   }
 }
@@ -300,23 +329,34 @@ object WakeAlarmWindow {
   private var activeAlarm: String? = null
 
   fun applyForIntent(activity: Activity, intent: Intent?) {
-    val token = intent?.getStringExtra(LAUNCH_TOKEN)
-    val alarm = intent?.data?.takeIf { it.scheme == "yume" && it.host == "wake-call" }
-      ?.getQueryParameter("alarmId")
-    val state = WakeAlarmScheduler.state(activity)
-    if (token == null || alarm == null || state.getString("launch.$alarm", null) != token) {
-      activeAlarm?.let { release(activity, it) }
-      return
+    // Called before MainActivity.onCreate. Ordinary launcher intents should never
+    // touch alarm storage, and malformed extras must not prevent the activity starting.
+    try {
+      val uri = intent?.data
+      if (uri?.isHierarchical == true && uri.scheme == "yume" && uri.host == "wake-call") {
+        val alarm = uri.getQueryParameter("alarmId")
+        val token = intent?.getStringExtra(LAUNCH_TOKEN)
+        if (alarm != null && token != null) {
+          val state = WakeAlarmScheduler.state(activity)
+          if (state.all["launch.$alarm"] == token) {
+            state.edit().remove("launch.$alarm").apply()
+            activeAlarm = alarm
+            setVisible(activity, true)
+            return
+          }
+        }
+      }
+    } catch (error: RuntimeException) {
+      Log.w("YumeWakeAlarm", "Ignoring an invalid alarm launch", error)
     }
-    state.edit().remove("launch.$alarm").apply()
-    activeAlarm = alarm
-    setVisible(activity, true)
+    activeAlarm?.let { release(activity, it) }
   }
 
   fun release(activity: Activity, alarm: String) {
     if (activeAlarm != alarm) return
     activeAlarm = null
-    setVisible(activity, false)
+    runCatching { setVisible(activity, false) }
+      .onFailure { Log.w("YumeWakeAlarm", "Could not release alarm window", it) }
   }
 
   private fun setVisible(activity: Activity, visible: Boolean) {

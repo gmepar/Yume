@@ -7,17 +7,25 @@ import { getAndroidWakeAlarmAccess, openAndroidWakeAlarmSettings } from './sched
 type Props = { enabled: boolean; showLockScreen?: boolean; onOpen?: () => void };
 
 export function AlarmAccessBanner({ enabled, showLockScreen, onOpen }: Props) {
-  const [access, setAccess] = useState(getAndroidWakeAlarmAccess);
+  const [access, setAccess] = useState<ReturnType<typeof getAndroidWakeAlarmAccess>>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     if (!enabled || Platform.OS !== 'android') return;
     const refresh = () => setAccess(getAndroidWakeAlarmAccess());
-    refresh();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
-    return () => subscription.remove();
+    const initial = setTimeout(refresh, 0);
+    let subscription: ReturnType<typeof AppState.addEventListener> | undefined;
+    try {
+      subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') refresh();
+      });
+    } catch {
+      // The initial access check can still run without app-state events.
+    }
+    return () => {
+      clearTimeout(initial);
+      subscription?.remove();
+    };
   }, [enabled]);
 
   const exact = access?.exact === false;
