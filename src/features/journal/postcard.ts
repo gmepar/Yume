@@ -1,4 +1,3 @@
-import { File, FileMode } from 'expo-file-system';
 import { PixelRatio, Platform, type ViewInstance } from 'react-native';
 
 type Size = { width: number; height: number };
@@ -14,9 +13,11 @@ export function matchesPostcard(header: Uint8Array, { width, height }: Size) {
 
 export async function sharePostcard(view: ViewInstance, size: Size) {
   if (size.width <= 0 || size.height <= size.width) return false;
-  const sharing = await import('expo-sharing');
-  if (!await sharing.isAvailableAsync()) return false;
-  const { captureRef, releaseCapture } = await import('react-native-view-shot');
+  const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+  const { sharing, capture } = require('./nativeSharing') as typeof import('./nativeSharing');
+  if (!fileSystem || !capture || !sharing || !await sharing.isAvailableAsync()) return false;
+  const { File, FileMode } = fileSystem;
+  const { captureRef, releaseCapture } = capture;
   // The Android module takes pixels. iOS renders points at the device's scale.
   const width = Platform.OS === 'ios' ? 1080 / PixelRatio.get() : 1080;
   const uri = await captureRef(view, {
@@ -33,6 +34,8 @@ export async function sharePostcard(view: ViewInstance, size: Size) {
     return true;
   } finally {
     // Android can resolve the chooser before the receiving app finishes reading.
-    setTimeout(() => releaseCapture(uri), 300_000);
+    setTimeout(() => {
+      try { releaseCapture(uri); } catch { /* Cache may already be cleared. */ }
+    }, 300_000);
   }
 }

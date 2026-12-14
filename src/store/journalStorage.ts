@@ -9,8 +9,9 @@ const marker = 'yume-parts:';
 
 // The native package itself can throw on import if the bridge is unavailable.
 function getStorage(): typeof AsyncStorage {
-  const module = require('@react-native-async-storage/async-storage');
-  return module.default ?? module;
+  const { storage } = require('./nativeStorage') as typeof import('./nativeStorage');
+  if (!storage) throw new Error('Journal storage is unavailable.');
+  return storage;
 }
 
 async function read<T>(request: Promise<T>) {

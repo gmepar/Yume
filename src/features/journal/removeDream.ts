@@ -1,11 +1,13 @@
-import { Directory, File, Paths } from 'expo-file-system';
 import { dreamArtBucket, dreamAudioBucket } from '../../../supabase/functions/_shared/analysis';
 import type { DreamEntry } from '../../store/useYumeStore';
-import { requireCloudSession, supabase } from '../analysis/supabase';
+import { isCloudConfigured, requireCloudSession } from '../analysis/supabase';
 
 export function removeLocalRecordings(entry: DreamEntry) {
   for (const uri of entry.audioUris ?? (entry.audioUri ? [entry.audioUri] : [])) {
     try {
+      const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+      if (!fileSystem) return;
+      const { Directory, File, Paths } = fileSystem;
       const file = new File(uri);
       if (file.parentDirectory.uri === new Directory(Paths.document, 'dream-recordings').uri && file.exists) file.delete();
     } catch {
@@ -15,8 +17,8 @@ export function removeLocalRecordings(entry: DreamEntry) {
 }
 
 export async function removeCloudDream(id: string) {
-  if (!supabase || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Cloud deletion is unavailable.');
-  const { user } = await requireCloudSession();
+  if (!isCloudConfigured || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Cloud deletion is unavailable.');
+  const { supabase, session: { user } } = await requireCloudSession();
   const folder = `${user.id}/${id}`;
   for (const bucket of [dreamAudioBucket, dreamArtBucket]) {
     const storage = supabase.storage.from(bucket);

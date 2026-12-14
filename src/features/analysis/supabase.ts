@@ -1,34 +1,48 @@
-import 'react-native-url-polyfill/auto';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient, processLock, type Session } from '@supabase/supabase-js';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { AppState } from 'react-native';
 
-const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-export const isCloudConfigured = Boolean(url && key);
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
+const key = (process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)?.trim();
+export const isCloudConfigured = Boolean(url && /^https?:\/\/[^/\s]+(?:\/\S*)?$/i.test(url) && key);
 
-export const supabase = url && key ? createClient(url, key, {
-  auth: {
-    storage: AsyncStorage,
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: false,
-    lock: processLock,
-  },
-}) : null;
-
-if (supabase) {
-  const auth = supabase.auth;
-  AppState.addEventListener('change', (state) => {
-    if (state === 'active') void auth.startAutoRefresh();
-    else void auth.stopAutoRefresh();
-  });
-}
-
+let client: SupabaseClient | undefined;
 let signIn: Promise<Session> | undefined;
 
-export async function requireCloudSession(): Promise<Session> {
-  if (!supabase) throw new Error('Cloud services are unavailable.');
+// Loading a route must never start a session or read the native storage bridge.
+function getCloudClient() {
+  if (client) return client;
+  if (!isCloudConfigured || !url || !key) throw new Error('Cloud services are unavailable.');
+  const { storage } = require('../../store/nativeStorage') as typeof import('../../store/nativeStorage');
+  const { sdk } = require('./nativeCloud') as typeof import('./nativeCloud');
+  if (!storage || !sdk) throw new Error('Cloud services are unavailable.');
+  client = sdk.createClient(url, key, {
+    auth: {
+      storage,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      lock: sdk.processLock,
+    },
+  });
+
+  const { auth } = client;
+  try {
+    AppState.addEventListener('change', async (state) => {
+      try {
+        if (state === 'active') await auth.startAutoRefresh();
+        else await auth.stopAutoRefresh();
+      } catch {
+        // getSession can refresh an expired session on the next request.
+      }
+    });
+  } catch {
+    // Foreground refresh is optional when the lifecycle bridge is unavailable.
+  }
+  return client;
+}
+
+export async function requireCloudSession() {
+  const supabase = getCloudClient();
   const auth = supabase.auth;
 
   signIn ??= (async () => {
@@ -43,5 +57,5 @@ export async function requireCloudSession(): Promise<Session> {
     return guest.data.session;
   })().finally(() => { signIn = undefined; });
 
-  return signIn;
+  return { supabase, session: await signIn };
 }

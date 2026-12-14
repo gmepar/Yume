@@ -178,6 +178,17 @@ test('synchronous native storage faults and failed reset are recoverable', async
   assert.equal(useYumeStore.getState().hydrationFailed, true);
 });
 
+test('missing native storage is reported without opening an empty writable journal', async () => {
+  for (const storage of [null, {}, { get default() { throw new Error('Native storage unavailable'); } }]) {
+    const { initializeJournal, useYumeStore } = createStore(storage);
+    await initializeJournal();
+    const state = useYumeStore.getState();
+    assert.equal(state.hydrated, false);
+    assert.equal(state.hydrationFailed, true);
+    assert.equal(state.hydrationError, 'Journal storage is unavailable.');
+  }
+});
+
 test('a typed dream gets a full offline reading and survives a fresh store', async () => {
   const storage = memoryStorage();
   const journal = await openJournal(storage);

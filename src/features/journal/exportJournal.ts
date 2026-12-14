@@ -1,5 +1,3 @@
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
 import type { DreamEntry } from '../../store/useYumeStore';
 import { getDreamTitle } from './presentation';
 
@@ -41,12 +39,15 @@ export function formatJournal(entries: DreamEntry[], format: JournalFormat) {
 }
 
 export async function shareJournal(entries: DreamEntry[], format: JournalFormat) {
-  if (!await Sharing.isAvailableAsync()) throw new Error('Sharing is unavailable on this device.');
+  const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+  const { sharing } = require('./nativeSharing') as typeof import('./nativeSharing');
+  if (!fileSystem || !sharing || !await sharing.isAvailableAsync()) throw new Error('Sharing is unavailable on this device.');
+  const { File, Paths } = fileSystem;
   const file = new File(Paths.cache, 'Yume-journal-' + Date.now() + '.' + format);
   try {
     file.create();
     await file.write(formatJournal(entries, format));
-    await Sharing.shareAsync(file.uri, {
+    await sharing.shareAsync(file.uri, {
       mimeType: format === 'json' ? 'application/json' : 'text/markdown',
       UTI: format === 'json' ? 'public.json' : 'net.daringfireball.markdown',
       dialogTitle: 'Export your journal',

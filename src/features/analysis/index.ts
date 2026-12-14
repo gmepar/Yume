@@ -1,6 +1,4 @@
-import { FunctionsHttpError } from '@supabase/supabase-js';
 import { decode } from 'base64-arraybuffer';
-import { File, Paths } from 'expo-file-system';
 import {
   audioTypes,
   dreamArtBucket,
@@ -16,7 +14,7 @@ import {
 import { maxDreamReplyLength, type DreamMessage } from '../../../supabase/functions/_shared/call-script';
 import type { DreamEntry } from '../../store/useYumeStore';
 import { getDemoAnalysis } from './demo';
-import { isCloudConfigured, requireCloudSession, supabase } from './supabase';
+import { isCloudConfigured, requireCloudSession } from './supabase';
 
 export { dreamBiomes, dreamOmens, isLatinText, parseDreamAnalysis } from '../../../supabase/functions/_shared/analysis';
 export type { DreamAnalysis, DreamBiome, DreamOmen, DreamPersona } from '../../../supabase/functions/_shared/analysis';
@@ -35,7 +33,9 @@ function isAudioExtension(value: string): value is AudioExtension {
 }
 
 async function readRecording(uri: string) {
-  const file = new File(uri);
+  const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+  if (!fileSystem) throw new Error('Recordings are unavailable on this device.');
+  const file = new fileSystem.File(uri);
   if (!file.exists) throw new Error('The recording is no longer available on this device.');
   const size = file.size;
   if (!size || size > maxAudioBytes) throw new Error('The recording is empty or too large.');
@@ -46,8 +46,7 @@ async function readRecording(uri: string) {
 }
 
 async function invoke(body: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
-  if (!supabase) throw new Error('Cloud services are unavailable.');
-  const session = await requireCloudSession();
+  const { supabase, session } = await requireCloudSession();
   if (signal?.aborted) throw new Error('The request was canceled.');
   const { data, error } = await supabase.functions.invoke<unknown>('dream-voice', {
     body,
@@ -55,7 +54,8 @@ async function invoke(body: Record<string, unknown>, signal?: AbortSignal): Prom
     signal,
   });
   if (error) {
-    if (error instanceof FunctionsHttpError) {
+    const { sdk } = require('./nativeCloud') as typeof import('./nativeCloud');
+    if (sdk?.FunctionsHttpError && error instanceof sdk.FunctionsHttpError) {
       const details: unknown = await error.context.json().catch(() => null);
       if (isRecord(details) && isText(details.error)) throw new Error(details.error);
     }
@@ -117,6 +117,9 @@ export async function synthesizeDreamSpeech(message: string, signal?: AbortSigna
   if (!isCloudConfigured || !isText(message) || signal?.aborted) return undefined;
 
   try {
+    const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+    if (!fileSystem) return undefined;
+    const { File, Paths } = fileSystem;
     const data = await invoke({ action: 'speech', message }, signal);
     if (!isText(data.wav) || signal?.aborted) return undefined;
     const file = new File(Paths.cache, `yume-voice-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`);
@@ -133,17 +136,16 @@ export async function synthesizeDreamSpeech(message: string, signal?: AbortSigna
 }
 
 export async function refreshDreamArtUrl(artPath: string) {
-  if (!supabase) return undefined;
-  await requireCloudSession();
+  if (!isCloudConfigured) return undefined;
+  const { supabase } = await requireCloudSession();
   const { data, error } = await supabase.storage.from(dreamArtBucket).createSignedUrl(artPath, 3600);
   if (error) throw error;
   return data.signedUrl;
 }
 
 export async function syncDreamEntry(entry: DreamEntry): Promise<void> {
-  if (!supabase || entry.demo || (entry.status !== 'complete' && entry.status !== 'check-in')) return;
-  const cloud = supabase;
-  const session = await requireCloudSession();
+  if (!isCloudConfigured || entry.demo || (entry.status !== 'complete' && entry.status !== 'check-in')) return;
+  const { supabase: cloud, session } = await requireCloudSession();
   const userId = session.user.id;
   const uris = entry.audioUris?.length ? entry.audioUris : entry.audioUri ? [entry.audioUri] : [];
   const audioPaths = await Promise.all([...new Set(uris)].map(async (uri, index) => {
