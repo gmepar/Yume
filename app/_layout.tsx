@@ -63,6 +63,8 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: styles.root, animation: 'fade' }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="alarm" options={{ title: 'Wake alarm', presentation: 'modal' }} />
+        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="wake-call" options={{ title: 'Wake-up call', gestureEnabled: false }} />
         <Stack.Screen name="dream/[id]" options={{ title: 'Dream entry' }} />
       </Stack>

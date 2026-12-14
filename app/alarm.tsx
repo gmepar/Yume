@@ -1,6 +1,6 @@
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { useFocusEffect } from 'expo-router';
-import { ChevronDown, ChevronUp, CircleAlert, Play, Square } from '../../src/ui/icons';
+import { ChevronDown, ChevronUp, CircleAlert, Play, Square } from '../src/ui/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Keyboard, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
@@ -8,12 +8,13 @@ import {
   openAndroidWakeAlarmSettings,
   ringtonePresets,
   type RingtoneId,
-} from '../../src/features/alarm/schedule';
-import { saveWakeAlarm } from '../../src/features/alarm/saveWakeAlarm';
-import { WeekdayPills } from '../../src/features/alarm/WeekdayPills';
-import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
-import { Action, Page, PageTitle, pageText } from '../../src/ui/primitives';
+} from '../src/features/alarm/schedule';
+import { saveWakeAlarm } from '../src/features/alarm/saveWakeAlarm';
+import { WeekdayPills } from '../src/features/alarm/WeekdayPills';
+import { useYumeStore } from '../src/store/useYumeStore';
+import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
+import { Action, pageText } from '../src/ui/primitives';
+import { StackPage } from '../src/ui/StackPage';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -149,8 +150,7 @@ export default function AlarmScreen() {
   }
 
   return (
-    <Page maxWidth={480}>
-      <PageTitle title="Wake-up alarm" description="Set your wake time and choose a ringtone." />
+    <StackPage title="Wake-up alarm" maxWidth={480}>
       <View style={styles.layout}>
         <View style={styles.panel}>
           <View style={styles.switchRow}>
@@ -211,7 +211,7 @@ export default function AlarmScreen() {
           {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
         </View>
       </View>
-    </Page>
+    </StackPage>
   );
 }
 

@@ -1,9 +1,10 @@
-import { AudioLines, Check, Cloud, Moon, Sparkles } from '../../src/ui/icons';
+import { AudioLines, Check, Cloud, Moon, Sparkles } from '../src/ui/icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { isDreamCloudEnabled, type DreamPersona } from '../../src/features/analysis';
-import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
-import { Page, PageTitle, pageText, Surface } from '../../src/ui/primitives';
+import { isDreamCloudEnabled, type DreamPersona } from '../src/features/analysis';
+import { useYumeStore } from '../src/store/useYumeStore';
+import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
+import { pageText, Surface } from '../src/ui/primitives';
+import { StackPage } from '../src/ui/StackPage';
 
 const personas = [
   { id: 'zen', name: 'Zen Listener', description: 'A calm presence with room to pause.', Icon: Moon },
@@ -16,8 +17,7 @@ export default function SettingsScreen() {
   const setPersona = useYumeStore((state) => state.setPersona);
 
   return (
-    <Page maxWidth={900}>
-      <PageTitle title="Settings" description="Make the wake-up call feel right for you." />
+    <StackPage title="Settings" maxWidth={900}>
       <View style={[styles.layout, width >= 870 && styles.layoutWide]}>
         <Surface style={styles.panel}>
           <View style={styles.heading}><AudioLines size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} /><Text maxFontSizeMultiplier={compactFontScale} style={pageText.section}>Call persona</Text></View>
@@ -47,7 +47,7 @@ export default function SettingsScreen() {
           </Surface>
         </View>
       </View>
-    </Page>
+    </StackPage>
   );
 }
 
