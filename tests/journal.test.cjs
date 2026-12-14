@@ -12,6 +12,7 @@ function memoryStorage() {
   return {
     rows,
     writable: true,
+    async getAllKeys() { return [...rows.keys()]; },
     async getItem(key) { return rows.get(key) ?? null; },
     async setItem(key, value) {
       if (!this.writable) throw new Error('Storage full');
@@ -42,6 +43,7 @@ function createStore(storage, cloud) {
 
 async function openJournal(storage, cloud) {
   const { useYumeStore, ...dates } = createStore(storage, cloud);
+  await dates.initializeJournal();
   await settle();
   const read = useYumeStore.getState;
   assert.equal(read().hydrated, true);
@@ -54,14 +56,126 @@ test('failed hydration cannot overwrite the journal, and retry restores the orig
   const id = await original.saveTextDream('A train crossed a bridge.');
   const goodRead = storage.getItem;
   storage.getItem = async () => { throw new Error('Read failed'); };
-  const { useYumeStore } = createStore(storage);
-  await settle();
+  const { useYumeStore, initializeJournal } = createStore(storage);
+  await initializeJournal();
   assert.equal(useYumeStore.getState().hydrated, false);
   assert.equal(useYumeStore.getState().hydrationFailed, true);
   storage.getItem = goodRead;
-  await useYumeStore.persist.rehydrate();
+  await initializeJournal();
   assert.equal(useYumeStore.getState().hydrationFailed, false);
   assert.equal(useYumeStore.getState().entries[0].id, id);
+});
+
+const journalKey = 'yume-journal-v1';
+
+test('a fresh boot waits for explicit initialization, reads once and leaves onboarding incomplete', async () => {
+  const storage = memoryStorage();
+  let reads = 0;
+  storage.getItem = async () => { reads++; return null; };
+  const { useYumeStore, initializeJournal } = createStore(storage);
+  await settle();
+  assert.equal(reads, 0);
+  assert.equal(useYumeStore.getState().hydrated, false);
+  await Promise.all([initializeJournal(), initializeJournal()]);
+  await initializeJournal();
+  assert.equal(reads, 1);
+  assert.equal(useYumeStore.getState().hydrated, true);
+  assert.equal(useYumeStore.getState().setupComplete, false);
+  assert.equal(storage.rows.size, 0);
+});
+
+test('upgrading the f2f9804 snapshot preserves alarms, dream readings, recordings and reflection', async () => {
+  const storage = memoryStorage();
+  const { exampleEntries } = load('src/features/journal/examples.ts');
+  const dream = { ...exampleEntries[0], id: randomUUID(), demo: false, audioUris: ['file:///voice.m4a'],
+    reflection: { text: 'An old reflection.', savedAt: '2026-12-10T09:00:00Z' } };
+  const alarm = { hour: 5, minute: 38, enabled: true, weekdays: [2, 5], notificationIds: ['native-wake:23'], ringtone: 'koto' };
+  const raw = JSON.stringify({ version: 0, state: { entries: [dream], alarm, persona: 'baku', realityChecks: 12 } });
+  await storage.setItem(journalKey, raw);
+  const journal = await openJournal(storage);
+  assert.equal(journal.setupComplete, true);
+  assert.deepEqual(journal.alarm, { ...alarm, chime: true, vibrate: true });
+  assert.equal(journal.persona, 'baku');
+  assert.equal(journal.realityChecks, 12);
+  assert.deepEqual(journal.pendingDeletes, []);
+  assert.deepEqual(journal.entries[0].analysis, dream.analysis);
+  assert.deepEqual(journal.entries[0].reflection, dream.reflection);
+  assert.deepEqual(journal.entries[0].audioUris, dream.audioUris);
+  assert.equal(storage.rows.get(journalKey), raw);
+});
+
+test('malformed fields cannot replace actions or crash calendar, call, card and alarm views', async () => {
+  const storage = memoryStorage();
+  const state = {
+    entries: [null, { id: 'one', status: 'complete', transcript: 'I watched a river.', analysis: { title: 'A title', symbols: [3, 'water'] },
+      localDate: 'broken', createdAt: 'broken', reflection: 'Keep this thought.', messages: [null, { role: 'user', content: 'It was blue.' }] },
+      { id: 'one', status: 'analyzing', audioUris: [null, 'file:///clip.m4a'] }],
+    alarm: { enabled: true, hour: 30, minute: -1, weekdays: null, ringtone: false, notificationIds: {} },
+    pendingDeletes: 8, persona: false, syncEntry: false, editDream: null, setupComplete: 'no', realityChecks: -2,
+  };
+  await storage.setItem(journalKey, JSON.stringify({ state }));
+  const journal = await openJournal(storage);
+  assert.equal(journal.alarm.enabled, false);
+  assert.deepEqual(journal.alarm.weekdays, [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(journal.alarm.hour, 7);
+  assert.deepEqual(journal.alarm.notificationIds, []);
+  assert.equal(journal.persona, 'zen');
+  assert.equal(journal.realityChecks, 0);
+  assert.equal(typeof journal.syncEntry, 'function');
+  assert.equal(typeof journal.editDream, 'function');
+  const [first, second] = journal.entries;
+  assert.equal(schema.parseDreamAnalysis(first.analysis).title, 'A title');
+  assert.deepEqual(first.analysis.symbols, ['water']);
+  assert.equal(first.messages.length, 1);
+  assert.equal(first.reflection.text, 'Keep this thought.');
+  assert.ok(Number.isFinite(Date.parse(first.localDate)));
+  assert.notEqual(first.id, second.id);
+  assert.deepEqual(second.audioUris, ['file:///clip.m4a']);
+  assert.equal(second.status, 'pending');
+});
+
+test('corrupt JSON and incomplete multipart saves remain intact until an explicit, scoped reset', async () => {
+  for (const raw of ['{"private":"do not display"', 'null', 'yume-parts:two', 'yume-parts:3']) {
+    const storage = memoryStorage();
+    await storage.setItem(journalKey, raw);
+    await storage.setItem(journalKey + ':0', 'chunk');
+    await storage.setItem(journalKey + ':12', 'old tail');
+    await storage.setItem(journalKey + ':other', 'keep');
+    await storage.setItem('unrelated', 'keep');
+    const { initializeJournal, useYumeStore, resetJournal } = createStore(storage);
+    await initializeJournal();
+    const failed = useYumeStore.getState();
+    assert.equal(failed.hydrationFailed, true);
+    assert.equal(failed.hydrated, false);
+    assert.doesNotMatch(failed.hydrationError, /do not display/);
+    failed.setPersona('baku');
+    assert.equal(storage.rows.get(journalKey), raw);
+    await resetJournal();
+    assert.deepEqual([...storage.rows.keys()], [journalKey + ':other', 'unrelated']);
+    const ready = useYumeStore.getState();
+    assert.equal(ready.hydrated, true);
+    assert.equal(ready.setupComplete, false);
+    assert.equal(ready.hydrationFailed, false);
+    assert.equal(ready.persona, 'zen');
+    assert.deepEqual(ready.entries, []);
+    await ready.saveTextDream('A new beginning.');
+    assert.equal((await openJournal(storage)).entries[0].transcript, 'A new beginning.');
+  }
+});
+
+test('synchronous native storage faults and failed reset are recoverable', async () => {
+  const storage = memoryStorage();
+  const journal = await openJournal(storage);
+  await journal.saveTextDream('I walked through the city.');
+  const saved = storage.rows.get(journalKey);
+  storage.getItem = () => { throw new Error('Native unavailable'); };
+  storage.multiRemove = () => { throw new Error('Cannot clear'); };
+  const { initializeJournal, resetJournal, useYumeStore } = createStore(storage);
+  await initializeJournal();
+  assert.equal(useYumeStore.getState().hydrationError, 'Native unavailable');
+  await assert.rejects(resetJournal(), /Cannot clear/);
+  assert.equal(storage.rows.get(journalKey), saved);
+  assert.equal(useYumeStore.getState().hydrationFailed, true);
 });
 
 test('a typed dream gets a full offline reading and survives a fresh store', async () => {

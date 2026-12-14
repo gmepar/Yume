@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { listenForWakeCall } from '../src/features/alarm/schedule';
-import { useYumeStore } from '../src/store/useYumeStore';
+import { initializeJournal, useYumeStore } from '../src/store/useYumeStore';
 import { colors, spacing, typography } from '../src/theme/tokens';
 import { Action } from '../src/ui/primitives';
 
@@ -52,6 +52,7 @@ function JournalSync() {
 }
 
 export default function RootLayout() {
+  useEffect(() => { void initializeJournal(); }, []);
   const hydrated = useYumeStore((state) => state.hydrated);
   const failed = useYumeStore((state) => state.hydrationFailed);
   const [loaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, ShipporiMincho_400Regular, ShipporiMincho_600SemiBold });
@@ -64,7 +65,7 @@ export default function RootLayout() {
       <View style={styles.retry}>
         <Text accessibilityRole="alert" style={typography.cardTitle}>Your journal couldn’t be opened.</Text>
         <Text style={typography.body}>Your saved entries have been left untouched.</Text>
-        <Action primary label="Try again" onPress={() => void useYumeStore.persist.rehydrate()} />
+        <Action primary label="Try again" onPress={() => void initializeJournal()} />
       </View>
     );
   }

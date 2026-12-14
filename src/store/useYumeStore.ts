@@ -1,12 +1,12 @@
-import { randomUUID } from 'expo-crypto';
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import type { RingtoneId } from '../features/alarm/schedule';
 import { analyzeDream, isDreamCloudEnabled, isLatinText, syncDreamEntry, transcribeDream, type DreamAnalysis, type DreamMessage, type DreamPersona } from '../features/analysis';
 import { buildOfflineDreamAnalysis } from '../features/call/dreamInterview';
 import { reviseEntry, type DreamEdits } from '../features/journal/entries';
 import { exampleEntries } from '../features/journal/examples';
 import { removeCloudDream, removeLocalRecordings } from '../features/journal/removeDream';
+import { defaultAlarm, restoreJournal } from './journalMigration';
 import { journalStorage } from './journalStorage';
 
 export type DreamEntry = {
@@ -47,6 +47,7 @@ export type WakeAlarm = {
 type YumeState = {
   hydrated: boolean;
   hydrationFailed: boolean;
+  hydrationError?: string;
   setupComplete: boolean;
   completeSetup: () => Promise<void>;
   persona: DreamPersona;
@@ -97,8 +98,8 @@ export function currentStreak(dates: Set<string>, today = new Date()) {
 const syncInProgress = new Set<string>();
 const deleting = new Set<string>();
 
-type JournalData = Pick<YumeState, 'alarm' | 'entries' | 'persona' | 'realityChecks' | 'pendingDeletes' | 'setupComplete'>;
-const persisted = createJSONStorage<JournalData>(() => journalStorage)!;
+export type JournalData = Pick<YumeState, 'alarm' | 'entries' | 'persona' | 'realityChecks' | 'pendingDeletes' | 'setupComplete'>;
+const journalKey = 'yume-journal-v1';
 let writable = false;
 
 export const useYumeStore = create<YumeState>()(persist((set, get) => {
@@ -108,7 +109,9 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
 
   const newEntry = (changes: Omit<DreamEntry, 'id' | 'createdAt' | 'localDate'>): DreamEntry => {
     const now = new Date();
-    return { id: randomUUID(), createdAt: now.toISOString(), localDate: localDateKey(now), ...changes };
+    // Reading existing dreams should never require a native random-number generator.
+    const id = globalThis.crypto?.randomUUID?.() ?? (require('expo-crypto') as typeof import('expo-crypto')).randomUUID();
+    return { id, createdAt: now.toISOString(), localDate: localDateKey(now), ...changes };
   };
 
   const appendEntry = (entry: DreamEntry) => set((state) => ({ entries: [entry, ...state.entries] }));
@@ -158,7 +161,7 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
       }
     },
     persona: 'zen',
-    alarm: { enabled: false, hour: 7, minute: 0, weekdays: [0, 1, 2, 3, 4, 5, 6], ringtone: 'furin', notificationIds: [] },
+    alarm: defaultAlarm(),
     entries: [],
     pendingDeletes: [],
     realityChecks: 0,
@@ -280,32 +283,62 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     },
   };
 }, {
-  name: 'yume-journal-v1',
+  name: journalKey,
+  skipHydration: true,
   storage: {
-    ...persisted,
-    // A failed read must not write an empty journal back over the saved one.
-    setItem: (key, value) => writable ? persisted.setItem(key, value) : undefined,
+    async getItem(key) {
+      const value = await journalStorage.getItem(key);
+      return value === null ? null : { state: restoreJournal(value), version: 0 };
+    },
+    setItem: (key, value) => writable ? journalStorage.setItem(key, JSON.stringify(value)) : undefined,
+    removeItem: journalStorage.removeItem,
   },
   partialize: ({ alarm, entries, persona, realityChecks, pendingDeletes, setupComplete }) => ({ alarm, entries, persona, realityChecks, pendingDeletes, setupComplete }),
-  onRehydrateStorage: () => (restored) => {
-    writable = Boolean(restored);
-    if (!restored) {
-      useYumeStore.setState({ hydrated: false, hydrationFailed: true });
-      return;
-    }
-    useYumeStore.setState((state) => ({
-      hydrated: true,
-      // Preserve previously configured alarms and keep setup out of existing journals.
-      setupComplete: state.setupComplete || state.alarm.enabled || state.entries.length > 0,
-      hydrationFailed: false,
-      entries: state.entries.map((entry) => {
-        if (entry.demo && entry.analysis?.detected_language !== 'en') {
-          const bundled = exampleEntries.find((example) => example.id === entry.id);
-          if (bundled) return { ...bundled, createdAt: entry.createdAt, localDate: entry.localDate };
-        }
-        return entry.status === 'analyzing' ? { ...entry, status: 'pending' } : entry;
-      }),
-    }));
-    for (const id of restored.pendingDeletes) void restored.syncEntry(id);
+  onRehydrateStorage: () => {
+    // Keep the stored bytes intact throughout a read, including failed retries.
+    writable = false;
+    return (restored, error) => {
+      if (!restored) return reportReadFailure(error);
+      useYumeStore.setState({ hydrated: true, hydrationFailed: false, hydrationError: undefined });
+      writable = true;
+      for (const id of restored.pendingDeletes) void restored.syncEntry(id).catch(() => undefined);
+    };
   },
 }));
+
+function reportReadFailure(error: unknown) {
+  writable = false;
+  useYumeStore.setState({
+    hydrated: false,
+    hydrationFailed: true,
+    hydrationError: error instanceof Error ? error.message : 'Journal storage is unavailable.',
+  });
+}
+
+let loading: Promise<void> | undefined;
+
+export function initializeJournal(): Promise<void> {
+  if (useYumeStore.getState().hydrated) return Promise.resolve();
+  loading ??= Promise.resolve()
+    .then(() => useYumeStore.persist.rehydrate())
+    .catch(reportReadFailure)
+    .finally(() => { loading = undefined; });
+  return loading;
+}
+
+/** Only called after a confirmed local reset. Never clear unrelated application storage. */
+export async function resetJournal() {
+  await loading;
+  const previouslyWritable = writable;
+  writable = false;
+  try {
+    await journalStorage.removeItem(journalKey);
+  } catch (error) {
+    writable = previouslyWritable;
+    throw error;
+  }
+  useYumeStore.setState(useYumeStore.getInitialState(), true);
+  await initializeJournal();
+  const { hydrationFailed, hydrationError } = useYumeStore.getState();
+  if (hydrationFailed) throw new Error(hydrationError);
+}
