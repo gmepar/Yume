@@ -3,7 +3,7 @@ import { Modal, PixelRatio, Platform, Pressable, ScrollView, Share, StyleSheet, 
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { formatEntryDate, getDreamTitle } from '../features/journal/presentation';
 import type { DreamEntry } from '../store/useYumeStore';
-import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
+import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke, typography } from '../theme/tokens';
 import { Share2, X } from '../ui/icons';
 import { Action } from '../ui/primitives';
 import { DreamCover } from './DreamCover';
@@ -82,7 +82,7 @@ export function ShareDreamModal({ entry, visible, onClose }: { entry: DreamEntry
             <View style={styles.toolbar}>
               <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={[typography.screenTitle, styles.toolbarTitle]}>Dream postcard</Text>
               <Pressable accessibilityRole="button" accessibilityLabel="Close postcard" disabled={busy} onPress={dismiss}
-                style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+                android_ripple={{ color: colors.outline }} style={styles.close}>
                 <X color={colors.stone} size={sizes.navIcon} strokeWidth={1.5} />
               </Pressable>
             </View>
@@ -125,10 +125,9 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: colors.scrim },
   sheetSpace: { flex: 1, justifyContent: 'flex-end' },
   sheet: { flexShrink: 1, alignSelf: 'center', width: '100%', maxWidth: 480, maxHeight: '100%', backgroundColor: colors.charcoal, borderTopWidth: stroke.hairline, borderColor: colors.hairline, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, gap: spacing.md },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.cardGap },
+  toolbar: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.cardGap },
   toolbarTitle: { flexShrink: 1 },
   close: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.ink },
-  pressed: { opacity: opacity.pressed },
   scroll: { flexGrow: 0, flexShrink: 1 },
   preview: { alignItems: 'center', paddingBottom: spacing.section },
   actions: { gap: spacing.sm, paddingBottom: spacing.section },
@@ -139,7 +138,7 @@ const styles = StyleSheet.create({
   date: { ...typography.label, ...typography.tabular },
   quote: typography.body,
   omen: { ...typography.label, marginTop: spacing.xs, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.xs, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.pill, color: colors.shuSoft, backgroundColor: colors.shuWash },
-  footer: { paddingHorizontal: spacing.gutter, paddingVertical: spacing.gutter, flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
+  footer: { width: '100%', paddingHorizontal: spacing.gutter, paddingVertical: spacing.gutter, flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
   rule: { height: stroke.hairline, flex: 1, backgroundColor: colors.hairline },
   signature: { ...typography.meta, color: colors.stone, fontFamily: fonts.serifBold },
 });

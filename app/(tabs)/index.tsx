@@ -1,12 +1,13 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { saveWakeAlarm } from '../../src/features/alarm/saveWakeAlarm';
 import { WeekdayPills } from '../../src/features/alarm/WeekdayPills';
 import { currentStreak, dateWithOffset, trackedDates, useYumeStore, type WakeAlarm } from '../../src/store/useYumeStore';
-import { colors, compactFontScale, fonts, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
-import { ArrowRight, Phone } from '../../src/ui/icons';
-import { Action, Page } from '../../src/ui/primitives';
+import { colors, compactFontScale, fonts, sizes, spacing, typography } from '../../src/theme/tokens';
+import { ChevronRight, Phone } from '../../src/ui/icons';
+import { Action, Page, Surface } from '../../src/ui/primitives';
 
 const longDate = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' });
 const dayName = new Intl.DateTimeFormat('en', { weekday: 'long' });
@@ -43,6 +44,7 @@ function Horizon() {
 }
 
 export default function HomeScreen() {
+  const router = useRouter();
   const { width } = useWindowDimensions();
   const alarm = useYumeStore((state) => state.alarm);
   const hydrated = useYumeStore((state) => state.hydrated);
@@ -65,8 +67,7 @@ export default function HomeScreen() {
 
   async function updateAlarm(changes: Partial<Pick<WakeAlarm, 'enabled' | 'weekdays'>>) {
     if (busy.current || !hydrated) return;
-    const { hour, minute, weekdays, enabled, ringtone } = useYumeStore.getState().alarm;
-    const next = { hour, minute, weekdays, enabled, ringtone, ...changes };
+    const next = { ...useYumeStore.getState().alarm, ...changes };
     setError('');
     if (next.enabled && next.weekdays.length === 0) {
       setError('Choose at least one day for your wake-up alarm.');
@@ -84,6 +85,8 @@ export default function HomeScreen() {
     }
   }
 
+  const total = entries.filter((entry) => !entry.demo && entry.status !== 'check-in').length;
+  const editAlarm = () => router.push('/alarm');
   const streak = currentStreak(dates, now);
   const time = `${String(alarm.hour).padStart(2, '0')}:${String(alarm.minute).padStart(2, '0')}`;
   const clockFontSize = Math.min(82, (width - 2 * spacing.gutter) * 0.24);
@@ -95,43 +98,51 @@ export default function HomeScreen() {
         <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.title}>Rest</Text>
       </View>
 
-      <View style={styles.clock}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Wake time ${time}. Tap to edit.`}
+        style={styles.clock} onPress={editAlarm} disabled={saving || !hydrated}>
         <Horizon />
         <Text maxFontSizeMultiplier={compactFontScale} style={styles.eyebrow}>Wake time</Text>
-        <Text accessibilityLabel={`Wake time ${time}`} maxFontSizeMultiplier={compactFontScale}
-          style={[styles.time, { fontSize: clockFontSize, lineHeight: Math.ceil(clockFontSize * 1.14) }]}>{time}</Text>
-        <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={compactFontScale} style={styles.schedule}>{saving ? 'Updating alarm…' : nextWakeLabel(alarm, now)}</Text>
-      </View>
+        <Text maxFontSizeMultiplier={compactFontScale} numberOfLines={1} adjustsFontSizeToFit
+          style={[styles.time, { fontSize: clockFontSize, lineHeight: Math.ceil(clockFontSize * 1.28) }]}>{time}</Text>
+        <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={compactFontScale} style={styles.schedule}>
+          {saving ? 'Updating alarm…' : nextWakeLabel(alarm, now) + ' · Tap time to edit'}
+        </Text>
+      </Pressable>
 
-      <View style={styles.alarm}>
+      <Surface>
         <View style={styles.setting}>
-          <Text maxFontSizeMultiplier={compactFontScale} style={styles.settingLabel}>Repeat alarm</Text>
+          <Pressable style={styles.edit} onPress={editAlarm} disabled={saving || !hydrated} accessibilityRole="button" accessibilityLabel="Edit alarm schedule">
+            <Text maxFontSizeMultiplier={compactFontScale} style={styles.settingLabel}>Repeat alarm</Text>
+            <ChevronRight size={16} color={colors.stone} />
+          </Pressable>
           <Switch
             accessibilityLabel="Repeat alarm"
             value={alarm.enabled}
             disabled={saving || !hydrated}
             onValueChange={(enabled) => { void updateAlarm({ enabled }); }}
             thumbColor={colors.washi}
-            trackColor={{ false: colors.ink, true: colors.stone }}
+            trackColor={{ false: colors.ink, true: colors.shu }}
             ios_backgroundColor={colors.ink}
           />
         </View>
         <WeekdayPills value={alarm.weekdays} disabled={saving || !hydrated}
           onChange={(weekdays) => { void updateAlarm({ weekdays }); }} />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      </View>
+      </Surface>
 
-      <View style={styles.actions}>
-        <Action icon={ArrowRight} label={alarm.enabled ? 'Edit wake alarm' : 'Set wake alarm'} primary href="/alarm" />
-        <Action icon={Phone} label="Preview Morning Call" ghost href={{ pathname: '/wake-call', params: { demo: '1' } }} />
-      </View>
+      <Action icon={Phone} label="Preview Morning Call" style={styles.preview}
+        onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })} />
 
-      {streak > 0 && (
-        <View accessible accessibilityLabel={`${streak} ${streak === 1 ? 'day' : 'days'} in your morning streak`} style={styles.streak}>
-          <Text maxFontSizeMultiplier={compactFontScale} style={styles.eyebrow}>Morning streak</Text>
+      <Surface style={styles.streak}>
+        <View style={styles.stat}>
+          <Text maxFontSizeMultiplier={compactFontScale} style={typography.meta}>Morning streak</Text>
           <Text maxFontSizeMultiplier={compactFontScale} style={styles.streakCount}>{streak} {streak === 1 ? 'day' : 'days'}</Text>
         </View>
-      )}
+        <View style={styles.statRight}>
+          <Text maxFontSizeMultiplier={compactFontScale} style={typography.meta}>Dreams logged</Text>
+          <Text maxFontSizeMultiplier={compactFontScale} style={styles.count}>{total}</Text>
+        </View>
+      </Surface>
     </Page>
   );
 }
@@ -140,15 +151,18 @@ const styles = StyleSheet.create({
   header: { gap: spacing.xs },
   eyebrow: { ...typography.label, color: colors.stone },
   title: { ...typography.screenTitle, color: colors.washi },
-  clock: { minHeight: 224, justifyContent: 'center', alignItems: 'center', marginVertical: spacing.sm },
+  clock: { width: '100%', minHeight: 200, justifyContent: 'center', alignItems: 'center', marginVertical: spacing.sm },
   horizon: { ...StyleSheet.absoluteFill, top: spacing.sm, bottom: spacing.sm },
   time: { ...typography.tabular, fontFamily: fonts.serif, fontSize: 82, lineHeight: 104, letterSpacing: -4, color: colors.washi, includeFontPadding: false },
   schedule: { ...typography.meta, color: colors.stone },
-  alarm: { borderTopWidth: stroke.hairline, borderColor: colors.hairline, paddingTop: spacing.sm, gap: spacing.xs },
-  setting: { minHeight: sizes.iconButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  settingLabel: { ...typography.cardTitle, fontFamily: fonts.sansMedium, color: colors.washi, flexShrink: 1 },
-  error: { ...typography.meta, color: colors.shuSoft },
-  actions: { gap: spacing.sm, marginTop: spacing.section },
-  streak: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, borderTopWidth: stroke.hairline, borderColor: colors.hairline, marginTop: spacing.section, paddingTop: spacing.md },
-  streakCount: { ...typography.meta, ...typography.tabular, color: colors.kintsugi, fontFamily: fonts.sansMedium },
+  setting: { width: '100%', minHeight: sizes.iconButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  edit: { flex: 1, minHeight: sizes.iconButton, flexDirection: 'row', alignItems: 'center' },
+  settingLabel: { marginRight: spacing.sm, ...typography.cardTitle, fontFamily: fonts.sansMedium, color: colors.washi, flexShrink: 1 },
+  error: { marginTop: spacing.sm, ...typography.meta, color: colors.shuSoft },
+  preview: { marginVertical: spacing.md, height: 54, borderRadius: 27 },
+  streak: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  stat: { flex: 1 },
+  statRight: { flex: 1, alignItems: 'flex-end' },
+  count: { ...typography.cardTitle, ...typography.tabular, marginTop: spacing.xs },
+  streakCount: { ...typography.cardTitle, ...typography.tabular, marginTop: spacing.xs, color: colors.kintsugi },
 });

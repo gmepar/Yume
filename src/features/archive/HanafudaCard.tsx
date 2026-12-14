@@ -2,7 +2,7 @@ import { useState } from 'react';
 import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
+import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 import { RefreshCw } from '../../ui/icons';
 import { HanafudaMotif, KintsugiCracks } from './HanafudaMotif';
 import { getSymbolTier, type SymbolCard } from './symbolDeck';
@@ -60,7 +60,7 @@ export function HanafudaCard({ card, count, width }: { card: SymbolCard; count: 
         <View style={styles.backHeader}>
           <Text maxFontSizeMultiplier={compactFontScale} style={[styles.cardTitle, styles.backTitle, tier.name === 'Kintsugi' && styles.goldText]}>{locked ? card.label : tier.name}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={`Turn ${card.label} card over`} onPress={flip}
-            style={({ pressed }) => [styles.flipButton, pressed && styles.pressed]}>
+            android_ripple={{ color: colors.outline }} style={styles.flipButton}>
             <RefreshCw color={colors.washi} size={16} strokeWidth={1.5} />
           </Pressable>
         </View>
@@ -93,7 +93,7 @@ export function HanafudaCard({ card, count, width }: { card: SymbolCard; count: 
         importantForAccessibility={flipped ? 'no-hide-descendants' : 'auto'} style={[StyleSheet.absoluteFill, frontStyle]}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${card.label}, ${locked ? 'locked' : `${tier.name}, ${dreamCount}`}`}
           accessibilityHint={locked ? 'Reveals how to collect this card' : 'Reveals the card’s meanings and progress'}
-          onPress={flip} style={({ pressed }) => [styles.front, pressed && styles.pressed]}>
+          onPress={flip} android_ripple={{ color: colors.outline }} style={styles.front}>
           <CardFront card={card} count={count} />
         </Pressable>
       </Animated.View>
@@ -109,13 +109,12 @@ const styles = StyleSheet.create({
   frontBody: { gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.cardGap },
   cardTitle: { ...typography.cardTitle, fontFamily: fonts.sansSemiBold },
   lockedTitle: { color: colors.stone },
-  tierRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
-  backHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  tierRow: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
+  backHeader: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   backTitle: { flex: 1 },
   flipButton: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   goldText: { color: colors.kintsugi },
   small: { ...typography.meta, ...typography.tabular, color: colors.stone, flexShrink: 1 },
-  pressed: { opacity: opacity.pressed },
   back: { flex: 1, gap: spacing.sm, padding: spacing.cardGap, backgroundColor: colors.charcoal },
   progress: { gap: spacing.xs },
   track: { height: 3, borderRadius: radii.pill, overflow: 'hidden', backgroundColor: colors.ink },

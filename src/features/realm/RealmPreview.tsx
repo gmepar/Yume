@@ -5,7 +5,7 @@ import Animated, { SlideInDown, useReducedMotion } from 'react-native-reanimated
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DreamCover } from '../../components/DreamCover';
 import type { DreamEntry } from '../../store/useYumeStore';
-import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
+import { colors, compactFontScale, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 import { Action } from '../../ui/primitives';
 import { entryStatusLabel, formatEntryDate, getDreamTitle } from '../journal/presentation';
 
@@ -28,7 +28,7 @@ export function RealmPreview({ entry, onClose, onOpen }: {
               <View style={styles.toolbar}>
                 <Text maxFontSizeMultiplier={compactFontScale} style={styles.kicker}>{entry.analysis?.map_biome ?? 'Void'}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="Close dream preview" onPress={onClose}
-                  style={({ pressed }) => [styles.close, pressed && styles.closePressed]}>
+                  android_ripple={{ color: colors.outline }} style={styles.close}>
                   <X color={colors.washi} size={sizes.navIcon} strokeWidth={1.5} />
                 </Pressable>
               </View>
@@ -61,13 +61,12 @@ const styles = StyleSheet.create({
   safeArea: { flexShrink: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { paddingHorizontal: spacing.gutter, paddingBottom: spacing.section, gap: spacing.md },
-  toolbar: { paddingHorizontal: spacing.gutter, paddingTop: spacing.sm, paddingBottom: spacing.cardGap, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
+  toolbar: { width: '100%', paddingHorizontal: spacing.gutter, paddingTop: spacing.sm, paddingBottom: spacing.cardGap, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
   kicker: { ...typography.label, flexShrink: 1 },
   close: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.ink },
-  closePressed: { opacity: opacity.pressed },
   art: { borderRadius: radii.panel, aspectRatio: 16 / 10 },
   copy: { gap: spacing.sm },
-  metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  metadata: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   stamp: { ...typography.meta, color: colors.washi, backgroundColor: colors.ink, borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.xs },
-  footer: { paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, paddingBottom: spacing.md, borderTopWidth: stroke.hairline, borderTopColor: colors.hairline },
+  footer: { width: '100%', paddingHorizontal: spacing.gutter, paddingTop: spacing.cardGap, paddingBottom: spacing.md, borderTopWidth: stroke.hairline, borderTopColor: colors.hairline },
 });

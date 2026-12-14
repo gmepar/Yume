@@ -67,7 +67,7 @@ function ClipPlayer({ source, ambient }: { source: AudioSource; ambient: boolean
         accessibilityRole="button"
         accessibilityLabel={`${status.playing ? 'Pause' : 'Play'} ${ambient ? 'ambient preview' : 'voice memo'}`}
         onPress={() => { void togglePlayback(); }}
-        style={({ pressed }) => [styles.play, pressed && styles.pressed]}
+        android_ripple={{ color: colors.outline }} style={styles.play}
       >
         <Icon size={18} color={colors.washi} strokeWidth={1.5} />
       </Pressable>
@@ -135,16 +135,15 @@ export function RecordingPlayer({ clips, ambient = false }: { clips: string[]; a
 
 const styles = StyleSheet.create({
   container: { borderRadius: radii.card, borderColor: colors.hairline, borderWidth: stroke.hairline, backgroundColor: colors.charcoal, padding: spacing.md },
-  clip: { flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
+  clip: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.cardGap },
   play: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.ink },
-  pressed: { opacity: opacity.pressed },
   readout: { flex: 1, minWidth: 0, gap: spacing.xs },
-  inkTrack: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 30, gap: 2 },
+  inkTrack: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 30, gap: 2 },
   bar: { flex: 1, maxWidth: spacing.xs, borderRadius: radii.pill, backgroundColor: colors.muted },
   playedBar: { backgroundColor: colors.washi },
-  readoutLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
+  readoutLine: { width: '100%', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
   time: typography.meta,
-  selector: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  selector: { width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
   clipButton: { width: sizes.iconButton, height: sizes.iconButton, justifyContent: 'center', alignItems: 'center' },
   disabled: { opacity: opacity.disabled },
 });

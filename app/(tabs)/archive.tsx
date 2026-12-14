@@ -97,12 +97,12 @@ export default function ArchiveScreen() {
 
 const styles = StyleSheet.create({
   lucidity: { gap: spacing.md },
-  lucidityHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.cardGap },
+  lucidityHeading: { width: '100%', flexDirection: 'row', alignItems: 'flex-start', gap: spacing.cardGap },
   resonanceCopy: { flex: 1, gap: spacing.xs },
   resonanceTitle: { ...typography.cardTitle, fontFamily: fonts.sansSemiBold },
   resonanceMark: { alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: radii.pill, backgroundColor: colors.ink },
   meterBlock: { gap: spacing.sm },
-  meterLabels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  meterLabels: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   milestone: { ...typography.meta, ...typography.tabular, color: colors.washi },
   checkCount: { ...typography.meta, ...typography.tabular, color: colors.stone },
   track: { backgroundColor: colors.ink, height: spacing.xs, borderRadius: radii.pill, overflow: 'hidden' },
@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
   resonanceActions: { gap: spacing.sm },
   stat: { ...typography.meta, ...typography.tabular, color: colors.stone },
   deckHeader: { marginTop: spacing.section, marginBottom: spacing.cardGap },
-  deckHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
-  deck: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.cardGap },
+  deckHeading: { width: '100%', flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
+  deck: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.cardGap },
   loading: { minHeight: 80, alignItems: 'center', justifyContent: 'center' },
 });

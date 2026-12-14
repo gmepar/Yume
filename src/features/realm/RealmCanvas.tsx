@@ -212,11 +212,11 @@ export function RealmCanvas({ groups, filter, resetSignal, caption, filterBar, o
         <Text maxFontSizeMultiplier={compactFontScale} style={styles.caption}>{caption}</Text>
         <View style={styles.zoomControls}>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom out on Realm" onPress={() => changeZoom(1 / 1.4)}
-            style={({ pressed }) => [styles.zoomButton, styles.zoomMinus, pressed && styles.zoomPressed]}>
+            android_ripple={{ color: colors.outline }} style={[styles.zoomButton, styles.zoomMinus]}>
             <Minus size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Zoom in on Realm" onPress={() => changeZoom(1.4)}
-            style={({ pressed }) => [styles.zoomButton, pressed && styles.zoomPressed]}>
+            android_ripple={{ color: colors.outline }} style={styles.zoomButton}>
             <Plus size={sizes.navIcon} color={colors.stone} strokeWidth={1.5} />
           </Pressable>
         </View>
@@ -243,10 +243,9 @@ const styles = StyleSheet.create({
   },
   pendingSeal: { backgroundColor: colors.ink, borderColor: colors.shuSoft },
   glyph: { color: colors.washi, fontFamily: fonts.serifBold },
-  console: { borderTopWidth: stroke.hairline, borderTopColor: colors.hairline, backgroundColor: colors.charcoal, flexDirection: 'row', alignItems: 'center', minHeight: sizes.iconButton },
+  console: { width: '100%', borderTopWidth: stroke.hairline, borderTopColor: colors.hairline, backgroundColor: colors.charcoal, flexDirection: 'row', alignItems: 'center', minHeight: sizes.iconButton },
   caption: { ...typography.meta, flex: 1, paddingHorizontal: spacing.cardGap, paddingVertical: spacing.sm },
   zoomControls: { flexDirection: 'row', borderLeftWidth: stroke.hairline, borderLeftColor: colors.hairline },
   zoomButton: { width: sizes.iconButton, height: sizes.iconButton, alignItems: 'center', justifyContent: 'center' },
   zoomMinus: { borderRightWidth: stroke.hairline, borderRightColor: colors.hairline },
-  zoomPressed: { backgroundColor: colors.ink },
 });

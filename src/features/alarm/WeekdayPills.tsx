@@ -1,14 +1,14 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
+import { colors, compactFontScale, fonts, spacing, stroke, typography } from '../../theme/tokens';
 
 const weekdays = [
-  { index: 1, name: 'Monday', label: 'Mo' },
-  { index: 2, name: 'Tuesday', label: 'Tu' },
-  { index: 3, name: 'Wednesday', label: 'We' },
-  { index: 4, name: 'Thursday', label: 'Th' },
-  { index: 5, name: 'Friday', label: 'Fr' },
-  { index: 6, name: 'Saturday', label: 'Sa' },
-  { index: 0, name: 'Sunday', label: 'Su' },
+  { index: 1, name: 'Monday', label: 'M' },
+  { index: 2, name: 'Tuesday', label: 'T' },
+  { index: 3, name: 'Wednesday', label: 'W' },
+  { index: 4, name: 'Thursday', label: 'T' },
+  { index: 5, name: 'Friday', label: 'F' },
+  { index: 6, name: 'Saturday', label: 'S' },
+  { index: 0, name: 'Sunday', label: 'S' },
 ];
 
 export function WeekdayPills({ value, disabled, onChange }: {
@@ -28,11 +28,10 @@ export function WeekdayPills({ value, disabled, onChange }: {
             accessibilityState={{ checked, disabled }}
             disabled={disabled}
             onPress={() => onChange(checked ? value.filter((day) => day !== index) : [...value, index])}
-            style={({ pressed }) => [styles.day, pressed && styles.pressed]}
+            style={[styles.day, checked && styles.selected]}
+            android_ripple={{ color: colors.outline, radius: 19 }}
           >
-            <View pointerEvents="none" style={[styles.pill, checked && styles.selected]}>
-              <Text maxFontSizeMultiplier={compactFontScale} style={[styles.label, checked && styles.selectedLabel]}>{label}</Text>
-            </View>
+            <Text maxFontSizeMultiplier={compactFontScale} style={[styles.label, checked && styles.selectedLabel]}>{label}</Text>
           </Pressable>
         );
       })}
@@ -41,11 +40,10 @@ export function WeekdayPills({ value, disabled, onChange }: {
 }
 
 const styles = StyleSheet.create({
-  week: { flexDirection: 'row', marginHorizontal: -spacing.xs / 2 },
-  day: { flex: 1, minWidth: 0, minHeight: sizes.iconButton, paddingHorizontal: spacing.xs / 2, justifyContent: 'center' },
-  pill: { minHeight: spacing.xl, borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, justifyContent: 'center', alignItems: 'center' },
-  selected: { backgroundColor: colors.ink },
-  label: { ...typography.meta, fontFamily: fonts.sansMedium, color: colors.stone },
-  selectedLabel: { color: colors.washi },
-  pressed: { opacity: opacity.pressed },
+  week: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.md },
+  day: { width: 38, height: 38, flexShrink: 1, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+    borderWidth: stroke.hairline, borderColor: colors.hairline, overflow: 'hidden' },
+  selected: { backgroundColor: colors.washi, borderColor: colors.washi },
+  label: { ...typography.meta, fontFamily: fonts.sansSemiBold, color: colors.stone },
+  selectedLabel: { color: colors.sumi },
 });

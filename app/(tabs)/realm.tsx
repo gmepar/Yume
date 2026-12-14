@@ -7,7 +7,7 @@ import { arrangeRealm } from '../../src/features/realm/layout';
 import { RealmCanvas } from '../../src/features/realm/RealmCanvas';
 import { RealmPreview } from '../../src/features/realm/RealmPreview';
 import { useYumeStore } from '../../src/store/useYumeStore';
-import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
 import { Action } from '../../src/ui/primitives';
 
 type Filter = DreamBiome | 'All';
@@ -53,7 +53,7 @@ export default function RealmScreen() {
           <Text maxFontSizeMultiplier={compactFontScale} style={styles.summary}>{dreamCount} {dreamCount === 1 ? 'dream' : 'dreams'} · {regionsVisited} {regionsVisited === 1 ? 'region' : 'regions'} explored</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Center Scroll" accessibilityHint="Shows all regions and fits the map to the screen."
-          onPress={centerScroll} style={({ pressed }) => [styles.reset, pressed && styles.pressed]}>
+          onPress={centerScroll} android_ripple={{ color: colors.outline }} style={styles.reset}>
           <Crosshair color={colors.stone} size={16} strokeWidth={1.5} />
           <Text maxFontSizeMultiplier={compactFontScale} style={styles.resetLabel}>Center Scroll</Text>
         </Pressable>
@@ -67,7 +67,7 @@ export default function RealmScreen() {
               return (
                 <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }}
                   accessibilityLabel={`${label}, ${count} ${count === 1 ? 'dream' : 'dreams'}`}
-                  onPress={() => setFilter(label)} style={({ pressed }) => [styles.filter, selected && styles.filterSelected, pressed && styles.pressed]}>
+                  onPress={() => setFilter(label)} android_ripple={{ color: colors.outline }} style={[styles.filter, selected && styles.filterSelected]}>
                   <Text maxFontSizeMultiplier={compactFontScale} style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
                 </Pressable>
               );
@@ -85,14 +85,13 @@ export default function RealmScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing.section, paddingBottom: spacing.md, backgroundColor: colors.sumi },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.cardGap, marginBottom: spacing.section },
+  heading: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.cardGap, marginBottom: spacing.section },
   headingCopy: { flexShrink: 1, gap: spacing.xs },
   kicker: typography.label,
   title: typography.screenTitle,
   summary: typography.meta,
   reset: { minHeight: sizes.iconButton, maxWidth: '46%', paddingHorizontal: spacing.cardGap, gap: spacing.sm, flexDirection: 'row', borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, backgroundColor: colors.charcoal, alignItems: 'center', justifyContent: 'center' },
   resetLabel: { ...typography.meta, color: colors.washi, flexShrink: 1 },
-  pressed: { opacity: opacity.pressed },
   filterList: { gap: spacing.sm, alignItems: 'center', paddingHorizontal: spacing.cardGap },
   filter: { height: sizes.iconButton, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, borderWidth: stroke.hairline, borderColor: colors.hairline, backgroundColor: colors.frost },
   filterSelected: { backgroundColor: colors.ink },
