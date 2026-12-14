@@ -116,15 +116,17 @@ export default function WakeCallScreen() {
   const reduceMotion = useReducedMotion();
   const persona = useYumeStore((state) => state.persona);
   const hydrated = useYumeStore((state) => state.hydrated);
-  const savedTone = useYumeStore((state) => state.alarm.ringtone);
+  const alarm = useYumeStore((state) => state.alarm);
   const saveConversation = useYumeStore((state) => state.saveConversation);
   const addCheckIn = useYumeStore((state) => state.addCheckIn);
   const syncEntry = useYumeStore((state) => state.syncEntry);
   const preview = params.demo === '1';
   const capture = params.capture === '1';
   const personaLabel = persona === 'baku' ? 'Baku Spirit' : 'Zen Listener';
-  const ringtone = getRingtonePreset(params.ringtone || savedTone);
-  const [sound, setSound] = useState(true);
+  const ringtone = getRingtonePreset(params.ringtone || alarm.ringtone);
+  const [soundOverride, setSound] = useState<boolean>();
+  const sound = hydrated && (soundOverride ?? alarm.chime ?? true);
+  const vibrate = hydrated && (alarm.vibrate ?? true);
   const [snoozed, setSnoozed] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [snoozeError, setSnoozeError] = useState('');
@@ -173,7 +175,7 @@ export default function WakeCallScreen() {
   }, [capture, hydrated, call.phase, call.begin]);
 
   useEffect(() => {
-    if (!ringing) return;
+    if (!ringing || !vibrate) return;
     let interval: ReturnType<typeof setInterval> | undefined;
     let repeat: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
@@ -204,7 +206,7 @@ export default function WakeCallScreen() {
       subscription.remove();
       stop();
     };
-  }, [ringing]);
+  }, [ringing, vibrate]);
 
   useEffect(() => {
     if (!snoozed) return;
@@ -258,9 +260,13 @@ export default function WakeCallScreen() {
     setSnoozeError('');
     stopRingtone.current();
     try {
-      if (!preview) await scheduleSnooze(ringtone.id);
-      await releaseWakeAlarmWindow(params.alarmId);
-      setSnoozed(true);
+      if (preview) {
+        setSnoozed(true);
+      } else {
+        await scheduleSnooze(ringtone.id, SNOOZE_MINUTES, alarm);
+        // Leave the route so the alarm listener can present the next call.
+        await leaveCall();
+      }
     } catch (error) {
       setSnoozeError(error instanceof Error ? error.message : 'Snooze is unavailable. You can still answer the call.');
     } finally {

@@ -66,8 +66,8 @@ type AndroidAlarmModule = {
   addListener: (name: 'onAlarm', listener: (event: AndroidAlarmEvent) => void) => { remove: () => void };
   getAccess: () => AndroidAlarmAccess;
   openSettings: (kind: keyof AndroidAlarmAccess) => Promise<void>;
-  scheduleWeekly: (hour: number, minute: number, weekdays: readonly number[], ringtone: RingtoneId, sound: string) => Promise<string>;
-  scheduleSnooze: (minutes: number, ringtone: RingtoneId, sound: string) => Promise<string>;
+  scheduleWeekly: (hour: number, minute: number, weekdays: readonly number[], ringtone: RingtoneId, sound: string, chime: boolean, vibrate: boolean) => Promise<string>;
+  scheduleSnooze: (minutes: number, ringtone: RingtoneId, sound: string, chime: boolean, vibrate: boolean) => Promise<string>;
   cancel: (id: string) => Promise<void>;
   dismissAlert: (id: string) => void;
   releaseWindow: (id: string) => Promise<void>;
@@ -79,7 +79,11 @@ const androidAlarm = Platform.OS === 'android' && !isExpoGo
   : null;
 
 export function getAndroidWakeAlarmAccess() {
-  return androidAlarm?.getAccess() ?? null;
+  try {
+    return androidAlarm?.getAccess() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function openAndroidWakeAlarmSettings(kind: keyof AndroidAlarmAccess) {
@@ -102,7 +106,9 @@ export async function releaseWakeAlarmWindow(alarmId?: string) {
   if (alarmId?.startsWith(ANDROID_ALARM_PREFIX)) await androidAlarm?.releaseWindow(alarmId).catch(() => undefined);
 }
 
-type AlarmSchedule = {
+type AlertPreferences = { chime?: boolean; vibrate?: boolean };
+
+type AlarmSchedule = AlertPreferences & {
   hour: number;
   minute: number;
   /** JavaScript weekday indexes, with Sunday at zero. */
@@ -120,33 +126,42 @@ Notifications.setNotificationHandler({
     return {
       shouldShowBanner: !callScreenWillRing,
       shouldShowList: !callScreenWillRing,
-      shouldPlaySound: !callScreenWillRing,
+      shouldPlaySound: !callScreenWillRing && notification.request.content.data?.chime !== false,
       shouldSetBadge: false,
     };
   },
 });
 
-async function prepareNotifications(ringtone: RingtoneId) {
+const vibrationPattern = [0, 250, 180, 250, 600, 250, 180, 250];
+
+async function prepareChannel(ringtone: RingtoneId, { chime = true, vibrate = true }: AlertPreferences) {
   const preset = getRingtonePreset(ringtone);
-  const channelId = isExpoGo ? 'yume-wake-preview' : `yume-wake-${preset.id}`;
-  // Expo Go does not include the sound files copied by the config plugin.
-  const sound = isExpoGo ? 'default' : preset.sound;
+  // Android fixes a channel's sound and vibration at creation. Keep this ID in sync with WakeAlarmModule.
+  const tone = chime ? (isExpoGo ? 'preview' : preset.id) : 'silent';
+  const channelId = `yume-wake-${tone}${vibrate ? '' : '-still'}`;
+  const sound = chime ? (isExpoGo ? 'default' : preset.sound) : null;
 
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(channelId, {
-      name: isExpoGo ? 'Yume preview alarms' : `Yume · ${preset.label}`,
+    const channel = await Notifications.setNotificationChannelAsync(channelId, {
+      name: `Yume · ${chime ? preset.label : 'Silent'}${vibrate ? '' : ' · No vibration'}`,
       importance: Notifications.AndroidImportance.HIGH,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       sound,
-      enableVibrate: true,
-      vibrationPattern: [0, 250, 180, 250, 600, 250, 180, 250],
+      enableVibrate: vibrate,
+      vibrationPattern: vibrate ? vibrationPattern : null,
       audioAttributes: {
         usage: Notifications.AndroidAudioUsage.ALARM,
         contentType: Notifications.AndroidAudioContentType.MUSIC,
       },
     });
+    if (channel?.importance === Notifications.AndroidImportance.NONE) {
+      throw new Error('Enable this alarm in Yume’s notification settings to receive wake-up calls.');
+    }
   }
+  return { channelId, preset, sound, vibrate };
+}
 
+async function ensurePermission() {
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted && permission.canAskAgain) {
     permission = await Notifications.requestPermissionsAsync({
@@ -154,29 +169,44 @@ async function prepareNotifications(ringtone: RingtoneId) {
     });
   }
 
-  if (!permission.granted) {
+  return permission.granted;
+}
+
+export async function requestWakePermissions(ringtone: RingtoneId = 'furin') {
+  await prepareChannel(ringtone, {});
+  return ensurePermission();
+}
+
+async function prepareNotifications(ringtone: RingtoneId, preferences: AlertPreferences) {
+  const { channelId, preset, sound, vibrate } = await prepareChannel(ringtone, preferences);
+  if (!await ensurePermission()) {
     throw new Error('Allow notifications in your device settings to use the wake-up alarm.');
   }
 
   const content: Notifications.NotificationContentInput = {
     title: 'Yume · 夢',
     body: 'Your wake-up call is ready. Tap to answer.',
-    data: { url: WAKE_URL, ringtone: preset.id },
-    sound,
+    data: { url: WAKE_URL, ringtone: preset.id, chime: !!sound },
+    sound: sound ?? false,
+    vibrate: vibrate ? vibrationPattern : [],
     priority: Notifications.AndroidNotificationPriority.HIGH,
     interruptionLevel: isExpoGo ? 'active' : 'timeSensitive',
   };
 
-  return { channelId, content };
+  return { channelId, content, preset };
 }
 
-export async function scheduleWakeAlarm({ hour, minute, weekdays, ringtone }: AlarmSchedule): Promise<string[]> {
-  if (!weekdays.length) throw new Error('Choose at least one wake-up day.');
+export async function scheduleWakeAlarm({ hour, minute, weekdays, ringtone, chime = true, vibrate = true }: AlarmSchedule): Promise<string[]> {
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    throw new Error('Enter a time between 00:00 and 23:59.');
+  }
+  if (!weekdays.length || weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    throw new Error('Choose at least one wake-up day.');
+  }
 
-  const { channelId, content } = await prepareNotifications(ringtone);
+  const { channelId, content, preset } = await prepareNotifications(ringtone, { chime, vibrate });
   if (androidAlarm) {
-    const preset = getRingtonePreset(ringtone);
-    return [await androidAlarm.scheduleWeekly(hour, minute, weekdays, preset.id, preset.sound)];
+    return [await androidAlarm.scheduleWeekly(hour, minute, weekdays, preset.id, preset.sound, chime, vibrate)];
   }
   const ids: string[] = [];
 
@@ -210,13 +240,12 @@ export async function cancelWakeAlarm(ids: readonly string[]) {
   if (rejected) throw rejected.reason;
 }
 
-export async function scheduleSnooze(ringtone: RingtoneId, minutes = SNOOZE_MINUTES) {
-  const { channelId, content } = await prepareNotifications(ringtone);
-  await Notifications.cancelScheduledNotificationAsync(SNOOZE_ID);
+export async function scheduleSnooze(ringtone: RingtoneId, minutes = SNOOZE_MINUTES, { chime = true, vibrate = true }: AlertPreferences = {}) {
+  const { channelId, content, preset } = await prepareNotifications(ringtone, { chime, vibrate });
   if (androidAlarm) {
-    const preset = getRingtonePreset(ringtone);
-    return androidAlarm.scheduleSnooze(minutes, preset.id, preset.sound);
+    return androidAlarm.scheduleSnooze(minutes, preset.id, preset.sound, chime, vibrate);
   }
+  await Notifications.cancelScheduledNotificationAsync(SNOOZE_ID);
   return Notifications.scheduleNotificationAsync({
     identifier: SNOOZE_ID,
     content,

@@ -14,6 +14,7 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -32,6 +33,11 @@ class WakeAlarmModule : Module() {
     Events("onAlarm")
 
     OnStartObserving("onAlarm") {
+      // Revoking exact access kills the app and removes exact alarms. On next launch,
+      // restore an inexact fallback until the system broadcasts a fresh grant.
+      runCatching<Unit> {
+        if (!WakeAlarmScheduler.canScheduleExactly(context)) WakeAlarmScheduler.restore(context)
+      }.onFailure { Log.w("YumeWakeAlarm", "Could not restore alarm access", it) }
       WakeAlarmScheduler.presentInApp = { alarm ->
         val activity = appContext.currentActivity
         val locked = context.service<KeyguardManager>().isKeyguardLocked
@@ -57,17 +63,17 @@ class WakeAlarmModule : Module() {
       context.startActivity(Intent(action, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    AsyncFunction("scheduleWeekly") { hour: Int, minute: Int, weekdays: List<Int>, ringtone: String, sound: String ->
+    AsyncFunction("scheduleWeekly") { hour: Int, minute: Int, weekdays: List<Int>, ringtone: String, sound: String, chime: Boolean, vibrate: Boolean ->
       require(hour in 0..23 && minute in 0..59 && weekdays.isNotEmpty() && weekdays.all { it in 0..6 })
       val id = "$ANDROID_ALARM_PREFIX${UUID.randomUUID()}"
-      WakeAlarmScheduler.save(context, WakeAlarm(id, ringtone, sound, hour, minute, weekdays.toSet()))
+      WakeAlarmScheduler.save(context, WakeAlarm(id, ringtone, sound, hour, minute, weekdays.toSet(), chime = chime, vibrate = vibrate))
       id
     }
 
-    AsyncFunction("scheduleSnooze") { minutes: Int, ringtone: String, sound: String ->
+    AsyncFunction("scheduleSnooze") { minutes: Int, ringtone: String, sound: String, chime: Boolean, vibrate: Boolean ->
       require(minutes > 0)
       val id = "${ANDROID_ALARM_PREFIX}snooze"
-      WakeAlarmScheduler.save(context, WakeAlarm(id, ringtone, sound, timestamp = System.currentTimeMillis() + minutes * 60_000L))
+      WakeAlarmScheduler.save(context, WakeAlarm(id, ringtone, sound, timestamp = System.currentTimeMillis() + minutes * 60_000L, chime = chime, vibrate = vibrate))
       id
     }
 
@@ -95,7 +101,9 @@ internal data class WakeAlarm(
   val hour: Int = 0,
   val minute: Int = 0,
   val weekdays: Set<Int> = emptySet(),
-  val timestamp: Long = 0L
+  val timestamp: Long = 0L,
+  val chime: Boolean = true,
+  val vibrate: Boolean = true
 ) {
   fun nextAfter(now: Long): Long? {
     if (timestamp != 0L) return timestamp.takeIf { it > now }
@@ -123,6 +131,8 @@ internal data class WakeAlarm(
     .put("minute", minute)
     .put("weekdays", JSONArray(weekdays.toList()))
     .put("timestamp", timestamp)
+    .put("chime", chime)
+    .put("vibrate", vibrate)
     .toString()
 
   companion object {
@@ -134,7 +144,8 @@ internal data class WakeAlarm(
         WakeAlarm(
           record.getString("id"), record.getString("ringtone"), record.getString("sound"),
           record.getInt("hour"), record.getInt("minute"),
-          (0 until weekdays.length()).map { weekdays.getInt(it) }.toSet(), record.getLong("timestamp")
+          (0 until weekdays.length()).map { weekdays.getInt(it) }.toSet(), record.getLong("timestamp"),
+          record.optBoolean("chime", true), record.optBoolean("vibrate", true)
         )
       }.getOrNull()
     }
@@ -205,17 +216,22 @@ internal object WakeAlarmScheduler {
   @Synchronized
   fun restore(context: Context) {
     state(context).all.filterKeys { it.startsWith("alarm.") }.values.forEach { value ->
-      WakeAlarm.decode(value as? String)?.let { scheduleNext(context, it) }
+      val alarm = WakeAlarm.decode(value as? String) ?: return@forEach
+      runCatching { scheduleNext(context, alarm) }
+        .onFailure { Log.w("YumeWakeAlarm", "Could not restore a wake-up alarm", it) }
     }
   }
 
   @Synchronized
   fun ring(context: Context, id: String) {
     val alarm = WakeAlarm.decode(state(context).getString("alarm.$id", null)) ?: return
-    if (alarm.timestamp == 0L) scheduleNext(context, alarm)
-    else state(context).edit().remove("alarm.$id").apply()
+    if (alarm.timestamp == 0L) {
+      // An error re-arming tomorrow should never swallow the alert due now.
+      runCatching { scheduleNext(context, alarm) }
+        .onFailure { Log.w("YumeWakeAlarm", "Could not schedule the next wake-up", it) }
+    } else state(context).edit().remove("alarm.$id").apply()
 
-    if (presentInApp?.invoke(alarm) == true) return
+    if (runCatching { presentInApp?.invoke(alarm) }.getOrNull() == true) return
     showAlert(context, alarm)
   }
 
@@ -235,8 +251,9 @@ internal object WakeAlarmScheduler {
     val presentCall = PendingIntent.getActivity(context, 0, incoming, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     val vibration = longArrayOf(0, 250, 180, 250, 600, 250, 180, 250)
-    val sound = Uri.parse("android.resource://${context.packageName}/raw/${alarm.sound.substringBeforeLast('.')}")
-    val channelId = "yume-wake-${alarm.ringtone}"
+    val sound = if (alarm.chime) Uri.parse("android.resource://${context.packageName}/raw/${alarm.sound.substringBeforeLast('.')}") else null
+    val tone = if (alarm.chime) alarm.ringtone else "silent"
+    val channelId = "yume-wake-$tone" + if (alarm.vibrate) "" else "-still"
     val audio = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
       .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     val builder = if (Build.VERSION.SDK_INT >= 26) {
@@ -244,14 +261,17 @@ internal object WakeAlarmScheduler {
         manager.createNotificationChannel(NotificationChannel(channelId, "Yume wake-up alarm", NotificationManager.IMPORTANCE_HIGH).apply {
           lockscreenVisibility = Notification.VISIBILITY_PUBLIC
           setSound(sound, audio)
-          enableVibration(true)
-          vibrationPattern = vibration
+          if (alarm.vibrate) vibrationPattern = vibration
+          enableVibration(alarm.vibrate)
         })
       }
       Notification.Builder(context, channelId)
     } else {
       @Suppress("DEPRECATION")
-      Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH).setSound(sound, audio).setVibrate(vibration)
+      Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH).apply {
+        if (alarm.chime) setSound(sound, audio)
+        if (alarm.vibrate) setVibrate(vibration)
+      }
     }
 
     builder.setSmallIcon(R.drawable.yume_alarm_moon)

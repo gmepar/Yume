@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import { AlarmAccessBanner } from '../../src/features/alarm/AlarmAccessBanner';
 import { saveWakeAlarm } from '../../src/features/alarm/saveWakeAlarm';
 import { WeekdayPills } from '../../src/features/alarm/WeekdayPills';
 import { currentStreak, dateWithOffset, trackedDates, useYumeStore, type WakeAlarm } from '../../src/store/useYumeStore';
@@ -129,6 +130,7 @@ export default function HomeScreen() {
           onChange={(weekdays) => { void updateAlarm({ weekdays }); }} />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </Surface>
+      <AlarmAccessBanner enabled={alarm.enabled} />
 
       <Action icon={Phone} label="Preview Morning Call" style={styles.preview}
         onPress={() => router.push({ pathname: '/wake-call', params: { demo: '1' } })} />

@@ -33,6 +33,8 @@ export type WakeAlarm = {
   minute: number;
   weekdays: number[];
   ringtone: RingtoneId;
+  chime?: boolean;
+  vibrate?: boolean;
   notificationIds: string[];
 };
 
