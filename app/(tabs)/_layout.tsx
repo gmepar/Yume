@@ -1,7 +1,7 @@
 import { DarkTheme, Link, ThemeProvider } from 'expo-router';
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke } from '../../src/theme/tokens';
 import { Brand } from '../../src/ui/Brand';
 import { Archive, BookOpen, House, Map, Settings } from '../../src/ui/icons';
@@ -15,8 +15,8 @@ const tabs = [
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: colors.sumi, card: colors.sumi, text: colors.washi, border: colors.hairline, primary: colors.shu } };
 
-function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
-  const insets = useSafeAreaInsets();
+// Expo Router invokes this as a render callback, so use the supplied insets directly.
+function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   return (
       <View accessibilityRole="tablist" style={[styles.nav, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         {tabs.map(({ name, label, Icon }) => {

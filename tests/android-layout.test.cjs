@@ -67,17 +67,34 @@ const mocks = {
   '../../src/features/alarm/AlarmAccessBanner': { AlarmAccessBanner: 'AlarmAccessBanner' },
   '../../src/features/alarm/saveWakeAlarm': {},
 };
-const TabLayout = load(resolve('app/(tabs)/_layout.tsx'), mocks).default;
+const TabLayout = load(resolve('app/(tabs)/_layout.tsx'), {
+  ...mocks,
+  // Expo Router calls tabBar(props) inside a context consumer, outside a component render.
+  'react-native-safe-area-context': {
+    SafeAreaView: 'SafeAreaView',
+    useSafeAreaInsets() { assert.fail('Tab bar must use the router insets prop. Hooks are invalid in its callback.'); },
+  },
+}).default;
 const Rest = load(resolve('app/(tabs)/index.tsx'), mocks).default;
 const children = element => Children.toArray(element.props.children);
 const render = element => element.type(element.props);
 const flatten = styles => Object.assign({}, ...[styles].flat(Infinity).filter(Boolean));
 const styleOf = element => flatten(element.props.style);
 
-function controls() {
+function tabControls(bottom) {
   const [header, tabs] = children(TabLayout().props.children);
   const routes = children(tabs).map(({ props }) => ({ name: props.name, key: props.name }));
-  const nav = tabs.props.tabBar({ state: { routes, index: 0 } });
+  const nav = tabs.props.tabBar({ state: { routes, index: 0 }, insets: { top: 0, right: 0, bottom, left: 0 } });
+  return { header, nav };
+}
+
+test('Cold-start tab bar renders with router insets without calling hooks in the render callback', () => {
+  assert.equal(styleOf(tabControls(34).nav).paddingBottom, 34);
+  assert.equal(styleOf(tabControls(0).nav).paddingBottom, 12);
+});
+
+function controls() {
+  const { header, nav } = tabControls(device.bottom);
   const scroll = render(Rest());
   const page = scroll.props.children;
   const schedule = children(page).find(item => children(item).some(child => child.type?.name === 'WeekdayPills'));
