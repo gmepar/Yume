@@ -1,10 +1,13 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { RingtoneId } from '../features/alarm/schedule';
 import { analyzeDream, isDreamCloudEnabled, isLatinText, syncDreamEntry, transcribeDream, type DreamAnalysis, type DreamMessage, type DreamPersona } from '../features/analysis';
+import { buildOfflineDreamAnalysis } from '../features/call/dreamInterview';
+import { reviseEntry, type DreamEdits } from '../features/journal/entries';
 import { exampleEntries } from '../features/journal/examples';
+import { removeCloudDream, removeLocalRecordings } from '../features/journal/removeDream';
+import { journalStorage } from './journalStorage';
 
 export type DreamEntry = {
   id: string;
@@ -19,6 +22,9 @@ export type DreamEntry = {
   artUrl?: string;
   artPath?: string;
   reflection?: { text: string; savedAt: string };
+  favorite?: boolean;
+  lucid?: boolean;
+  vividness?: number;
   demo?: boolean;
   error?: string;
   syncStatus?: 'pending' | 'synced' | 'error';
@@ -40,9 +46,11 @@ export type WakeAlarm = {
 
 type YumeState = {
   hydrated: boolean;
+  hydrationFailed: boolean;
   persona: DreamPersona;
   alarm: WakeAlarm;
   entries: DreamEntry[];
+  pendingDeletes: string[];
   realityChecks: number;
   setPersona: (persona: DreamPersona) => void;
   setAlarm: (alarm: WakeAlarm) => void;
@@ -50,14 +58,16 @@ type YumeState = {
   addRecording: (recording: Recording) => string;
   saveConversation: (conversation: Conversation) => Promise<string>;
   loadExamples: () => void;
-  saveReflection: (id: string, text: string) => boolean;
+  saveTextDream: (text: string) => Promise<string>;
+  editDream: (id: string, edits: DreamEdits) => Promise<void>;
+  deleteEntry: (id: string) => Promise<void>;
   logRealityCheck: () => void;
   analyzeEntry: (id: string) => Promise<void>;
   syncEntry: (id: string) => Promise<void>;
 };
 
 export const reflectionXpPerEntry = 15;
-export const reflectionMaxLength = 2000;
+export { reflectionMaxLength } from '../features/journal/entries';
 
 export function localDateKey(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -83,6 +93,11 @@ export function currentStreak(dates: Set<string>, today = new Date()) {
 }
 
 const syncInProgress = new Set<string>();
+const deleting = new Set<string>();
+
+type JournalData = Pick<YumeState, 'alarm' | 'entries' | 'persona' | 'realityChecks' | 'pendingDeletes'>;
+const persisted = createJSONStorage<JournalData>(() => journalStorage)!;
+let writable = false;
 
 export const useYumeStore = create<YumeState>()(persist((set, get) => {
   const updateEntry = (id: string, changes: Partial<DreamEntry>) => {
@@ -104,7 +119,10 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
   async function refineConversation(entry: DreamEntry, transcript: string) {
     try {
       const { analysis } = await analyzeDream({ transcript, generateArt: false, entryId: entry.id });
-      updateEntry(entry.id, { analysis });
+      // A late reading must never replace an edited title or revised narrative.
+      if (get().entries.find((item) => item.id === entry.id)?.analysis === entry.analysis) {
+        updateEntry(entry.id, { analysis });
+      }
     } catch {
       // The on-device reading remains usable if the cloud is unavailable.
     } finally {
@@ -113,11 +131,26 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     await get().syncEntry(entry.id);
   }
 
+  async function flushDeletion(id: string) {
+    if (!isDreamCloudEnabled || !get().pendingDeletes.includes(id) || syncInProgress.has(id) || deleting.has(id)) return;
+    syncInProgress.add(id);
+    try {
+      await removeCloudDream(id);
+      await set((state) => ({ pendingDeletes: state.pendingDeletes.filter((item) => item !== id) }));
+    } catch {
+      // Keep only the id for a retry on the next launch.
+    } finally {
+      syncInProgress.delete(id);
+    }
+  }
+
   return {
     hydrated: false,
+    hydrationFailed: false,
     persona: 'zen',
     alarm: { enabled: false, hour: 7, minute: 0, weekdays: [0, 1, 2, 3, 4, 5, 6], ringtone: 'furin', notificationIds: [] },
     entries: [],
+    pendingDeletes: [],
     realityChecks: 0,
     setPersona: (persona) => set({ persona }),
     setAlarm: (alarm) => set({ alarm }),
@@ -127,6 +160,10 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
       return createEntry({ status: 'check-in', syncStatus: 'pending' });
     },
     addRecording: (recording) => createEntry({ ...recording, status: 'pending', syncStatus: recording.demo ? undefined : 'pending' }),
+    saveTextDream: (text) => {
+      const transcript = text.trim();
+      return get().saveConversation({ transcript, messages: [], analysis: buildOfflineDreamAnalysis(transcript) });
+    },
     saveConversation: async (conversation) => {
       const transcript = conversation.transcript.trim();
       if (!isLatinText(transcript)) throw new Error('Add an English dream note before saving.');
@@ -147,14 +184,43 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     loadExamples: () => set((state) => ({
       entries: [...state.entries, ...exampleEntries.filter((example) => !state.entries.some((entry) => entry.id === example.id))],
     })),
-    saveReflection: (id, text) => {
+    editDream: async (id, edits) => {
       const entry = get().entries.find((item) => item.id === id);
-      const trimmed = text.trim();
-      if (!entry?.analysis || trimmed.length > reflectionMaxLength || !isLatinText(trimmed)) return false;
-      if (entry.reflection?.text !== trimmed) {
-        updateEntry(id, { reflection: { text: trimmed, savedAt: new Date().toISOString() } });
+      if (!entry) throw new Error('This entry is unavailable.');
+      const revised = reviseEntry(entry, edits);
+      const sync = isDreamCloudEnabled && !entry.demo && revised.analysis !== entry.analysis;
+      if (sync) revised.syncStatus = 'pending';
+      try {
+        await set((state) => ({ entries: state.entries.map((item) => item.id === id ? revised : item) }));
+      } catch {
+        await Promise.resolve(set((state) => ({
+          entries: state.entries.map((item) => item === revised ? entry : item),
+        }))).catch(() => undefined);
+        throw new Error('Changes could not be saved on this device. Please try again.');
       }
-      return true;
+      if (sync) void get().syncEntry(id);
+    },
+    deleteEntry: async (id) => {
+      const entry = get().entries.find((item) => item.id === id);
+      if (!entry) return;
+      if (entry.status === 'analyzing') throw new Error('Please wait for analysis to finish.');
+      deleting.add(id);
+      try {
+        await set((state) => ({
+          entries: state.entries.filter((item) => item.id !== id),
+          pendingDeletes: isDreamCloudEnabled && !entry.demo ? [...state.pendingDeletes, id] : state.pendingDeletes,
+        }));
+      } catch {
+        await Promise.resolve(set((state) => ({
+          entries: [entry, ...state.entries],
+          pendingDeletes: state.pendingDeletes.filter((item) => item !== id),
+        }))).catch(() => undefined);
+        throw new Error('This entry could not be deleted. Please try again.');
+      } finally {
+        deleting.delete(id);
+      }
+      removeLocalRecordings(entry);
+      void flushDeletion(id);
     },
     logRealityCheck: () => set((state) => ({ realityChecks: state.realityChecks + 1 })),
     analyzeEntry: async (id) => {
@@ -184,27 +250,42 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     },
     syncEntry: async (id) => {
       const entry = get().entries.find((item) => item.id === id);
-      if (!isDreamCloudEnabled || !entry || entry.demo || entry.syncStatus === 'synced' || syncInProgress.has(id)) return;
+      if (!entry) return flushDeletion(id);
+      if (!isDreamCloudEnabled || entry.demo || entry.syncStatus === 'synced' || syncInProgress.has(id)) return;
       if (entry.status !== 'complete' && entry.status !== 'check-in') return;
 
       syncInProgress.add(id);
+      let result: DreamEntry['syncStatus'] = 'synced';
       try {
         await syncDreamEntry(entry);
-        updateEntry(id, { syncStatus: 'synced' });
       } catch {
-        updateEntry(id, { syncStatus: 'error' });
+        result = 'error';
       } finally {
         syncInProgress.delete(id);
       }
+      const current = get().entries.find((item) => item.id === id);
+      if (!current) return flushDeletion(id);
+      if (current.analysis !== entry.analysis) return get().syncEntry(id);
+      updateEntry(id, { syncStatus: result });
     },
   };
 }, {
   name: 'yume-journal-v1',
-  storage: createJSONStorage(() => AsyncStorage),
-  partialize: ({ alarm, entries, persona, realityChecks }) => ({ alarm, entries, persona, realityChecks }),
-  onRehydrateStorage: () => () => {
+  storage: {
+    ...persisted,
+    // A failed read must not write an empty journal back over the saved one.
+    setItem: (key, value) => writable ? persisted.setItem(key, value) : undefined,
+  },
+  partialize: ({ alarm, entries, persona, realityChecks, pendingDeletes }) => ({ alarm, entries, persona, realityChecks, pendingDeletes }),
+  onRehydrateStorage: () => (restored) => {
+    writable = Boolean(restored);
+    if (!restored) {
+      useYumeStore.setState({ hydrated: false, hydrationFailed: true });
+      return;
+    }
     useYumeStore.setState((state) => ({
       hydrated: true,
+      hydrationFailed: false,
       entries: state.entries.map((entry) => {
         if (entry.demo && entry.analysis?.detected_language !== 'en') {
           const bundled = exampleEntries.find((example) => example.id === entry.id);
@@ -213,5 +294,6 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
         return entry.status === 'analyzing' ? { ...entry, status: 'pending' } : entry;
       }),
     }));
+    for (const id of restored.pendingDeletes) void restored.syncEntry(id);
   },
 }));

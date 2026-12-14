@@ -8,11 +8,12 @@ import { useFonts } from 'expo-font';
 import { SplashScreen, Stack, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { listenForWakeCall } from '../src/features/alarm/schedule';
 import { useYumeStore } from '../src/store/useYumeStore';
-import { colors } from '../src/theme/tokens';
+import { colors, spacing, typography } from '../src/theme/tokens';
+import { Action } from '../src/ui/primitives';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -51,12 +52,23 @@ function JournalSync() {
 }
 
 export default function RootLayout() {
+  const hydrated = useYumeStore((state) => state.hydrated);
+  const failed = useYumeStore((state) => state.hydrationFailed);
   const [loaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, ShipporiMincho_400Regular, ShipporiMincho_600SemiBold });
   useEffect(() => {
-    if (loaded || fontError) void SplashScreen.hideAsync().catch(() => {});
-  }, [loaded, fontError]);
+    if ((loaded || fontError) && (hydrated || failed)) void SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, fontError, hydrated, failed]);
 
-  if (!loaded && !fontError) return null;
+  if (failed) {
+    return (
+      <View style={styles.retry}>
+        <Text accessibilityRole="alert" style={typography.cardTitle}>Your journal couldn’t be opened.</Text>
+        <Text style={typography.body}>Your saved entries have been left untouched.</Text>
+        <Action primary label="Try again" onPress={() => void useYumeStore.persist.rehydrate()} />
+      </View>
+    );
+  }
+  if (!hydrated || (!loaded && !fontError)) return null;
 
   return (
     <GestureHandlerRootView style={styles.root}>
@@ -74,4 +86,7 @@ export default function RootLayout() {
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: colors.sumi } });
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.sumi },
+  retry: { flex: 1, backgroundColor: colors.sumi, padding: spacing.gutter, justifyContent: 'center', gap: spacing.md },
+});

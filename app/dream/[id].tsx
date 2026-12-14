@@ -3,18 +3,20 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import Share2 from 'lucide-react-native/icons/share-2';
 import { useState } from 'react';
 import {
-  ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable,
-  ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable,
+  ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DreamCover } from '../../src/components/DreamCover';
 import { ShareDreamModal } from '../../src/components/ShareDreamModal';
-import { isLatinText, type DreamAnalysis } from '../../src/features/analysis';
+import { isDreamCloudEnabled, type DreamAnalysis } from '../../src/features/analysis';
+import { DreamEditor } from '../../src/features/journal/DreamEditor';
+import type { DreamEdits } from '../../src/features/journal/entries';
 import { entryStatusLabel, formatEntryDate, getDreamTitle } from '../../src/features/journal/presentation';
 import { RecordingPlayer } from '../../src/features/journal/RecordingPlayer';
 import { reflectionMaxLength, reflectionXpPerEntry, type DreamEntry, useYumeStore } from '../../src/store/useYumeStore';
-import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
-import { ArrowLeft, Check, Clock3, Moon, RefreshCw } from '../../src/ui/icons';
+import { colors, compactFontScale, fonts, radii, sizes, spacing, stroke, typography } from '../../src/theme/tokens';
+import { ArrowLeft, Check, Clock3, Moon, NotebookPen, RefreshCw } from '../../src/ui/icons';
 import { Action } from '../../src/ui/primitives';
 
 const tabs = [
@@ -26,11 +28,17 @@ const tabs = [
 
 type DreamTab = (typeof tabs)[number]['id'];
 
-function Overview({ analysis }: { analysis: DreamAnalysis }) {
+function Overview({ analysis, transcript }: { analysis: DreamAnalysis; transcript?: string }) {
   return (
     <View style={styles.summary}>
       <Text accessibilityRole="header" style={styles.noteHeading}>Dream summary</Text>
       <Text style={styles.summaryText}>{analysis.summary}</Text>
+      {transcript && transcript !== analysis.summary && (
+        <View style={styles.note}>
+          <Text accessibilityRole="header" style={styles.noteHeading}>Dream narrative</Text>
+          <Text selectable style={styles.bodyText}>{transcript}</Text>
+        </View>
+      )}
       <View style={styles.overviewNotes}>
         <View style={styles.note}>
           <Text style={styles.noteHeading}>Mood</Text>
@@ -54,9 +62,9 @@ function Overview({ analysis }: { analysis: DreamAnalysis }) {
 }
 
 function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: DreamTab) => void }) {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
-  const scrollable = width - left - right - spacing.gutter * 2 < 320;
+  const scrollable = width - left - right - spacing.gutter * 2 < 344 * Math.min(compactFontScale, fontScale);
   const controls = tabs.map(({ id, label }) => {
     const selected = id === tab;
     return (
@@ -65,7 +73,8 @@ function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: Dre
         accessibilityRole="tab"
         accessibilityState={{ selected }}
         onPress={() => onChange(id)}
-        style={({ pressed }) => [styles.tab, scrollable ? styles.scrollingTab : styles.balancedTab, pressed && styles.pressed]}
+        android_ripple={{ color: colors.hairline }}
+        style={[styles.tab, scrollable ? styles.scrollingTab : styles.balancedTab]}
       >
         <Text maxFontSizeMultiplier={compactFontScale} numberOfLines={1} style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
         {selected && <View pointerEvents="none" style={styles.selectedTab} />}
@@ -77,7 +86,7 @@ function UnderlineTabs({ tab, onChange }: { tab: DreamTab; onChange: (value: Dre
     <View style={styles.tabRule}>
       {scrollable ? (
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollingTabs}>
-          <View accessibilityRole="tablist" style={styles.tabs}>{controls}</View>
+          <View accessibilityRole="tablist" style={styles.tabStrip}>{controls}</View>
         </ScrollView>
       ) : (
         <View accessibilityRole="tablist" style={styles.tabs}>{controls}</View>
@@ -92,20 +101,23 @@ function Psychology({ entry, analysis, draft, onChange }: {
   draft: string;
   onChange: (value: string) => void;
 }) {
-  const saveReflection = useYumeStore((state) => state.saveReflection);
+  const editDream = useYumeStore((state) => state.editDream);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const trimmed = draft.trim();
   const canSave = Boolean(trimmed && trimmed !== entry.reflection?.text);
 
-  function save() {
-    if (!isLatinText(trimmed)) {
-      setError('Write your reflection in English.');
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await editDream(entry.id, { reflection: trimmed });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Your reflection could not be saved. Try again.');
       return;
-    }
-    if (!saveReflection(entry.id, trimmed)) {
-      setError('Your reflection could not be saved. Try again.');
-      return;
+    } finally {
+      setSaving(false);
     }
     Keyboard.dismiss();
     setError(undefined);
@@ -133,6 +145,7 @@ function Psychology({ entry, analysis, draft, onChange }: {
         <Text style={styles.prompt}>{analysis.reflection_prompt}</Text>
         <TextInput
           accessibilityLabel="Personal reflection"
+          editable={!saving}
           multiline
           maxLength={reflectionMaxLength}
           value={draft}
@@ -144,10 +157,9 @@ function Psychology({ entry, analysis, draft, onChange }: {
         />
         <View style={styles.reflectionActions}>
           <Action
-            disabled={!canSave}
+            disabled={!canSave || saving}
             onPress={save}
             label={entry.reflection ? 'Save changes' : 'Save reflection'}
-            style={styles.saveAction}
           />
           <Text style={styles.xpLabel}>{entry.reflection ? `${reflectionXpPerEntry} XP earned` : `+${reflectionXpPerEntry} XP`}</Text>
         </View>
@@ -239,13 +251,81 @@ function DreamAudio({ entry, clips }: { entry: DreamEntry; clips: string[] }) {
   );
 }
 
-function DreamContent({ entry }: { entry: DreamEntry }) {
+function DreamTraits({ entry }: { entry: DreamEntry }) {
+  const editDream = useYumeStore((state) => state.editDream);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function change(edits: DreamEdits) {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await editDream(entry.id, edits);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Please try saving again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={styles.panel}>
+      {(['favorite', 'lucid'] as const).map((key) => {
+        const label = key === 'favorite' ? 'Favorite' : 'Lucid dream';
+        return (
+          <View key={key} style={styles.trait}>
+            <Text maxFontSizeMultiplier={compactFontScale} style={styles.summaryText}>{label}</Text>
+            <Switch accessibilityLabel={label} value={Boolean(entry[key])} disabled={saving}
+              onValueChange={(value) => void change({ [key]: value })}
+              thumbColor={colors.washi} trackColor={{ false: colors.ink, true: colors.kintsugi }} />
+          </View>
+        );
+      })}
+      <Text maxFontSizeMultiplier={compactFontScale} style={styles.summaryText}>Vividness</Text>
+      <View accessibilityRole="radiogroup" style={styles.trait}>
+        {[1, 2, 3, 4, 5].map((rating) => {
+          const checked = rating === entry.vividness;
+          return (
+            <Pressable key={rating} accessibilityRole="radio" accessibilityState={{ checked, disabled: saving }}
+              accessibilityLabel={`Vividness ${rating} of 5`} disabled={saving} onPress={() => void change({ vividness: rating })}
+              style={[styles.rating, checked && styles.ratingSelected]}>
+              <Text maxFontSizeMultiplier={compactFontScale} style={[typography.meta, checked && styles.ratingLabel]}>{rating}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.scaleLabels}>
+        <Text maxFontSizeMultiplier={compactFontScale} style={typography.meta}>Faint</Text>
+        <Text maxFontSizeMultiplier={compactFontScale} style={typography.meta}>Very vivid</Text>
+      </View>
+      {!!error && <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>}
+    </View>
+  );
+}
+
+function DreamContent({ entry, onDeleted }: { entry: DreamEntry; onDeleted: () => void }) {
   const [tab, setTab] = useState<DreamTab>('overview');
   const [draft, setDraft] = useState(entry.reflection?.text ?? '');
+  const [editing, setEditing] = useState(false);
   const syncEntry = useYumeStore((state) => state.syncEntry);
   const analysis = entry.analysis;
   const isCheckIn = entry.status === 'check-in';
   const clips = entry.audioUris?.length ? entry.audioUris : entry.audioUri ? [entry.audioUri] : [];
+
+  function confirmDelete() {
+    const label = isCheckIn ? 'check-in' : 'dream';
+    Alert.alert(`Delete this ${label}?`, isDreamCloudEnabled && !entry.demo
+      ? 'This removes the entry and recordings from your device and queues cloud removal. This cannot be undone.'
+      : 'This removes the entry and any recordings from your device. This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => {
+        void useYumeStore.getState().deleteEntry(entry.id).then(onDeleted, (error) => {
+          Alert.alert('Unable to delete', error instanceof Error ? error.message : 'Please try again.');
+        });
+      } },
+    ]);
+  }
 
   return (
     <>
@@ -281,7 +361,10 @@ function DreamContent({ entry }: { entry: DreamEntry }) {
           ) : tab === 'folklore' ? (
             <Folklore analysis={analysis.folklore_analysis} />
           ) : (
-            <Overview analysis={analysis} />
+            <>
+              <Overview analysis={analysis} transcript={entry.transcript} />
+              <DreamTraits entry={entry} />
+            </>
           )}
         </>
       )}
@@ -295,6 +378,16 @@ function DreamContent({ entry }: { entry: DreamEntry }) {
           />
         </View>
       )}
+      {entry.status !== 'analyzing' && (
+        <View style={styles.management}>
+          {!isCheckIn && <Action label="Edit dream" icon={NotebookPen} onPress={() => { Keyboard.dismiss(); setEditing(true); }} />}
+          <Pressable accessibilityRole="button" onPress={confirmDelete} style={styles.delete} android_ripple={{ color: colors.hairline }}>
+            <Text maxFontSizeMultiplier={compactFontScale} style={styles.errorText}>{isCheckIn ? 'Delete check-in' : 'Delete dream'}</Text>
+          </Pressable>
+        </View>
+      )}
+      {editing && <DreamEditor entry={entry} reflectionDraft={draft} onClose={() => setEditing(false)}
+        onSaved={(_, reflection) => { setDraft(reflection); setEditing(false); }} />}
     </>
   );
 }
@@ -316,14 +409,15 @@ export default function DreamScreen() {
     <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.section }]}
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.scrollBottom }]}
           contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
           <View style={styles.content}>
             <View style={styles.nav}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack}
+                style={styles.iconButton} android_ripple={{ color: colors.hairline }}>
                 <ArrowLeft color={colors.washi} size={sizes.navIcon} strokeWidth={1.5} />
               </Pressable>
               {entry && entry.status !== 'check-in' && (
@@ -331,7 +425,7 @@ export default function DreamScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Share Card"
                   onPress={() => { Keyboard.dismiss(); setShareId(entry.id); }}
-                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+                  style={styles.iconButton} android_ripple={{ color: colors.hairline }}
                 >
                   <Share2 size={sizes.navIcon} color={colors.washi} strokeWidth={1.5} />
                 </Pressable>
@@ -348,7 +442,7 @@ export default function DreamScreen() {
                 <Text style={styles.bodyText}>This dream entry could not be found on this device.</Text>
               </View>
             ) : (
-              <DreamContent key={entry.id} entry={entry} />
+              <DreamContent key={entry.id} entry={entry} onDeleted={goBack} />
             )}
           </View>
         </ScrollView>
@@ -363,12 +457,11 @@ const styles = StyleSheet.create({
   keyboard: { flex: 1 },
   scroll: { alignItems: 'center' },
   content: { maxWidth: 680, width: '100%', gap: spacing.section, paddingHorizontal: spacing.gutter, paddingTop: spacing.sm },
-  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  nav: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   iconButton: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: radii.pill, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: opacity.pressed },
   loading: { minHeight: 120, alignItems: 'center', justifyContent: 'center' },
   heading: { gap: spacing.sm },
-  metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  metadata: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   date: { ...typography.label, ...typography.tabular },
   title: typography.display,
   artwork: { aspectRatio: 16 / 10, borderRadius: radii.card },
@@ -377,8 +470,9 @@ const styles = StyleSheet.create({
   overviewNotes: { borderTopColor: colors.hairline, borderTopWidth: stroke.hairline, paddingVertical: spacing.md, marginTop: spacing.xs, gap: spacing.md },
   note: { gap: spacing.xs },
   stat: { ...typography.body, ...typography.tabular, color: colors.washi },
-  tabs: { flexDirection: 'row', flexGrow: 1 },
-  tabRule: { borderBottomWidth: stroke.hairline, borderBottomColor: colors.hairline, marginTop: -spacing.sm },
+  tabs: { width: '100%', flexDirection: 'row' },
+  tabStrip: { flexDirection: 'row', minWidth: '100%' },
+  tabRule: { width: '100%', borderBottomWidth: stroke.hairline, borderBottomColor: colors.hairline, marginTop: -spacing.sm },
   scrollingTabs: { minWidth: '100%' },
   tab: { minHeight: sizes.iconButton, justifyContent: 'center', alignItems: 'center' },
   balancedTab: { flex: 1, paddingHorizontal: spacing.xs },
@@ -389,17 +483,17 @@ const styles = StyleSheet.create({
   reading: { gap: spacing.section },
   section: { gap: spacing.cardGap },
   sectionTitle: { ...typography.cardTitle, flexShrink: 1 },
-  panel: { backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, padding: spacing.gutter, gap: spacing.cardGap },
-  panelHeading: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  panel: { width: '100%', backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, padding: spacing.card, gap: spacing.cardGap },
+  panelHeading: { width: '100%', flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   panelLabel: { ...typography.label, flexShrink: 1, color: colors.washi },
   bodyText: typography.body,
   dialogueTurn: { gap: spacing.xs, paddingVertical: spacing.sm, borderTopWidth: stroke.hairline, borderColor: colors.hairline },
   dreamerLabel: { color: colors.washi },
   prompt: { ...typography.body, color: colors.washi },
-  reflectionHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' },
+  reflectionHeader: { width: '100%', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' },
   reflectedSeal: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.shuWash },
   reflectionInput: { ...typography.body, backgroundColor: colors.ink, borderWidth: stroke.hairline, borderColor: colors.hairline, borderRadius: radii.panel, minHeight: 112, color: colors.washi, padding: spacing.md, textAlignVertical: 'top' },
-  reflectionActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.cardGap, justifyContent: 'space-between' },
+  reflectionActions: { width: '100%', alignItems: 'center', gap: spacing.sm },
   xpLabel: typography.meta,
   errorText: { ...typography.meta, color: colors.shuSoft },
   culturalNote: { gap: spacing.sm, borderTopColor: colors.hairline, borderTopWidth: stroke.hairline, paddingTop: spacing.md },
@@ -407,6 +501,12 @@ const styles = StyleSheet.create({
   omen: { alignSelf: 'flex-start', backgroundColor: colors.shuWash, borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   omenText: { ...typography.label, color: colors.shuSoft },
   inlineAction: { alignSelf: 'flex-start' },
-  saveAction: { flexShrink: 1 },
-  sync: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.cardGap },
+  sync: { width: '100%', gap: spacing.cardGap },
+  trait: { width: '100%', minHeight: sizes.iconButton, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  rating: { width: sizes.iconButton, height: sizes.iconButton, flexShrink: 1, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.ink },
+  ratingSelected: { backgroundColor: colors.washi },
+  ratingLabel: { color: colors.sumi },
+  scaleLabels: { width: '100%', flexDirection: 'row', justifyContent: 'space-between' },
+  management: { width: '100%', gap: spacing.sm },
+  delete: { width: '100%', minHeight: sizes.iconButton, alignItems: 'center', justifyContent: 'center' },
 });
