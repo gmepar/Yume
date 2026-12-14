@@ -7,7 +7,7 @@ import { colors, compactFontScale, fonts, opacity, radii, sizes, spacing, stroke
 
 export function useTabScrollPadding() {
   const { bottom } = useSafeAreaInsets();
-  return bottom + sizes.tabBar + spacing.section;
+  return bottom + spacing.scrollBottom;
 }
 
 export function Page({ children, maxWidth = 1160 }: PropsWithChildren<{ maxWidth?: number }>) {
@@ -41,8 +41,9 @@ type ActionProps = {
 export function Action({ label, onPress, href, icon: Icon, disabled, primary = false, ghost = false, style }: ActionProps) {
   const button = (
     <Pressable accessibilityRole={href ? 'link' : 'button'} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.action, primary ? styles.actionPrimary : ghost ? styles.actionGhost : styles.actionMuted, style, disabled && styles.disabled, pressed && styles.pressed]}>
-      {Icon && <View pointerEvents="none"><Icon size={sizes.navIcon} color={primary ? colors.sumi : colors.stone} strokeWidth={1.5} /></View>}
+      android_ripple={{ color: colors.outline }}
+      style={[styles.action, primary ? styles.actionPrimary : ghost ? styles.actionGhost : styles.actionMuted, style, disabled && styles.disabled]}>
+      {Icon && <View pointerEvents="none" style={styles.actionIcon}><Icon size={sizes.navIcon} color={primary ? colors.sumi : colors.stone} strokeWidth={1.5} /></View>}
       <Text maxFontSizeMultiplier={compactFontScale} style={[styles.actionLabel, primary && styles.actionPrimaryLabel]}>{label}</Text>
     </Pressable>
   );
@@ -57,16 +58,16 @@ export const pageText = StyleSheet.create({
 
 const styles = StyleSheet.create({
   viewport: { flex: 1, backgroundColor: colors.sumi },
-  scroll: { flexGrow: 1 },
+  scroll: { width: '100%', flexGrow: 1 },
   page: { width: '100%', alignSelf: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing.section },
   titleBlock: { gap: spacing.xs, marginBottom: spacing.section },
-  surface: { backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, padding: spacing.gutter },
-  action: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm, minHeight: sizes.action, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.pill, borderWidth: stroke.hairline },
+  surface: { width: '100%', backgroundColor: colors.charcoal, borderColor: colors.hairline, borderWidth: stroke.hairline, borderRadius: radii.card, padding: spacing.card },
+  action: { width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', height: sizes.action, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: sizes.action / 2, overflow: 'hidden', borderWidth: stroke.hairline },
   actionPrimary: { backgroundColor: colors.washi, borderColor: colors.washi },
-  actionMuted: { backgroundColor: colors.ink, borderColor: colors.hairline },
+  actionIcon: { marginRight: 10 },
+  actionMuted: { backgroundColor: colors.ink, borderColor: colors.outline },
   actionGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
   actionLabel: { ...typography.body, flexShrink: 1, fontFamily: fonts.sansSemiBold, color: colors.washi, textAlign: 'center' },
   actionPrimaryLabel: { color: colors.sumi },
   disabled: { opacity: opacity.disabled },
-  pressed: { opacity: opacity.pressed },
 });

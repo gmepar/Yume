@@ -1,6 +1,8 @@
 import { StyleSheet, type TextStyle } from 'react-native';
 
 export const colors = {
+  navigation: '#121318',
+  outline: 'rgba(244, 240, 232, 0.14)',
   sumi: '#0E0F12',
   charcoal: '#15171C',
   ink: '#1C1F26',
@@ -33,6 +35,7 @@ export const spacing = {
   cardGap: 12,
   md: 16,
   gutter: 20,
+  card: 18,
   section: 24,
   xl: 32,
   xxl: 48,
@@ -40,10 +43,10 @@ export const spacing = {
 } as const;
 
 export const radii = { card: 20, panel: 14, pill: 999 } as const;
-export const sizes = { action: 52, iconButton: 44, navIcon: 20, tabBar: 60 } as const;
+export const sizes = { action: 54, iconButton: 44, navIcon: 20, tabBar: 60 } as const;
 export const compactFontScale = 1.2;
 export const opacity = { pressed: 0.74, disabled: 0.48, coverScrim: 0.42 } as const;
-export const stroke = { hairline: StyleSheet.hairlineWidth } as const;
+export const stroke = { hairline: 1 } as const;
 
 export const typography = StyleSheet.create({
   display: { fontFamily: fonts.serif, fontSize: 42, lineHeight: 52, letterSpacing: -1.25, color: colors.washi },

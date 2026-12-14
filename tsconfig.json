@@ -5,15 +5,13 @@
     "noUncheckedIndexedAccess": true,
     "types": [
       "react",
-      "react-native",
-      "nativewind/types"
+      "react-native"
     ]
   },
   "include": [
     "app/**/*.ts",
     "app/**/*.tsx",
     "src/**/*.ts",
-    "src/**/*.tsx",
-    "nativewind-env.d.ts"
+    "src/**/*.tsx"
   ]
 }
