@@ -1,14 +1,14 @@
-import { setAudioModeAsync } from 'expo-audio';
 import type { Voice } from 'expo-speech';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, compactFontScale, radii, sizes, spacing, typography } from '../../theme/tokens';
 import { Check, ChevronDown, Volume2 } from '../../ui/icons';
 import { Action, pageText } from '../../ui/primitives';
 import { isDreamCloudEnabled } from '../analysis';
+import { setPlaybackMode } from './nativeAudio';
 import { createCallVoice, warmDeviceVoice } from './speech';
-import { useVoicePreferences } from './voicePreferences';
+import { updateVoicePreferences, useVoicePreferences } from './voicePreferences';
 import { voicePreview } from '../../../supabase/functions/_shared/call-script';
 
 function Choice({ selected, label, choose }: { selected: boolean; label: string; choose: () => void }) {
@@ -36,11 +36,18 @@ export function VoiceControls({ compact = false }: { compact?: boolean }) {
     setPlaying(false);
   }, []);
 
-  useFocusEffect(useCallback(() => {
+  useFocusEffect(useCallback(() => stop, [stop]));
+
+  useEffect(() => {
+    // Android may initialize its TTS engine when asked to enumerate voices.
+    // Only start it when the user opens the picker or requests speech.
+    if (!open) return;
     let active = true;
-    void warmDeviceVoice().then((list) => { if (active) setVoices(list); });
-    return () => { active = false; stop(); };
-  }, [stop]));
+    void warmDeviceVoice().then((list) => { if (active) setVoices(list); }).catch(() => {
+      if (active) setFailed(true);
+    });
+    return () => { active = false; };
+  }, [open]);
 
   async function play() {
     if (preview.current) return stop();
@@ -49,8 +56,10 @@ export function VoiceControls({ compact = false }: { compact?: boolean }) {
     setPlaying(true);
     setFailed(false);
     try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      if (preview.current === current && !await current.speak(voicePreview)) setFailed(true);
+      await setPlaybackMode();
+      if (preview.current !== current) return;
+      const played = await current.speak(voicePreview);
+      if (preview.current === current && !played) setFailed(true);
     } catch {
       if (preview.current === current) setFailed(true);
     } finally {
@@ -63,7 +72,7 @@ export function VoiceControls({ compact = false }: { compact?: boolean }) {
       <Text style={pageText.section} maxFontSizeMultiplier={compactFontScale}>{compact ? 'Morning voice' : 'Voice & Pacing'}</Text>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
         style={styles.picker}>
-        <Text style={styles.name} maxFontSizeMultiplier={compactFontScale}>{preferred?.name ?? automatic}</Text>
+        <Text style={styles.name} maxFontSizeMultiplier={compactFontScale}>{preferred?.name ?? voiceId ?? automatic}</Text>
         <ChevronDown color={colors.stone} size={18} />
       </Pressable>
       {open && <View style={styles.list}>
@@ -72,7 +81,7 @@ export function VoiceControls({ compact = false }: { compact?: boolean }) {
           const checked = (preferred?.identifier ?? null) === id;
           return (
             <Pressable key={id ?? 'auto'} accessibilityRole="radio" accessibilityState={{ checked }}
-              onPress={() => { stop(); useVoicePreferences.setState({ voiceId: id }); setOpen(false); }} style={styles.item}>
+              onPress={() => { stop(); void updateVoicePreferences({ voiceId: id }); setOpen(false); }} style={styles.item}>
               <Text maxFontSizeMultiplier={compactFontScale} style={styles.name}>
                 {voice ? [voice.name, voice.language, voice.quality === 'Enhanced' && 'Enhanced'].filter(Boolean).join(' · ') : automatic}
               </Text>
@@ -86,7 +95,7 @@ export function VoiceControls({ compact = false }: { compact?: boolean }) {
         <View style={styles.row}>
           {(['calm', 'normal'] as const).map((value) =>
             <Choice key={value} label={value === 'calm' ? 'Calm' : 'Normal'} selected={pace === value}
-              choose={() => { stop(); useVoicePreferences.setState({ pace: value }); }} />)}
+              choose={() => { stop(); void updateVoicePreferences({ pace: value }); }} />)}
         </View>
       </>}
       <Action icon={Volume2} label={playing ? 'Stop Preview' : 'Preview Voice'} onPress={() => void play()} />
@@ -96,7 +105,7 @@ export function VoiceControls({ compact = false }: { compact?: boolean }) {
         <View style={styles.row}>
           {([3000, 4500, 6000] as const).map((ms) =>
             <Choice key={ms} label={ms / 1000 + 's'} selected={patienceMs === ms}
-              choose={() => useVoicePreferences.setState({ patienceMs: ms })} />)}
+              choose={() => void updateVoicePreferences({ patienceMs: ms })} />)}
         </View>
         <Text style={typography.meta}>How long Yume listens for another thought after you pause.</Text>
       </>}

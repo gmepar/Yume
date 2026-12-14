@@ -1,11 +1,21 @@
-import { RecordingPresets, setAudioModeAsync } from 'expo-audio';
 import type { AudioRecorder } from 'expo-audio';
-import { Directory, File, Paths } from 'expo-file-system';
 import { transcribeDream } from '../analysis';
 import { cancelDeviceSpeech, listenForDeviceSpeech, observeDeviceSpeech, stopDeviceSpeech, type SpeechUpdate } from './deviceSpeech';
+import { getAudio, playbackMode, setPlaybackMode } from './nativeAudio';
 
-export const playbackMode = { playsInSilentMode: true, allowsRecording: false };
-export const recordingOptions = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, isMeteringEnabled: true };
+// Allocate a native recorder only for an authorized cloud turn, never during render.
+export function createCloudRecorder() {
+  try {
+    const audio = getAudio();
+    if (!audio) return;
+    const { Platform } = require('react-native') as typeof import('react-native');
+    const { android, ios, web, ...preset } = audio.RecordingPresets.HIGH_QUALITY;
+    const platform = Platform.OS === 'ios' ? ios : android;
+    return new audio.AudioModule.AudioRecorder({ ...preset, ...platform, numberOfChannels: 1, isMeteringEnabled: true });
+  } catch {
+    return undefined;
+  }
+}
 
 type TurnResult = {
   text: string;
@@ -21,7 +31,9 @@ export type VoiceTurn = {
 
 export function discardRecording(uri: string) {
   try {
-    const file = new File(uri);
+    const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+    if (!fileSystem) return;
+    const file = new fileSystem.File(uri);
     if (file.exists) file.delete();
   } catch {
     // The operating system can reclaim the temporary file first.
@@ -37,7 +49,7 @@ export function captureDeviceTurn(onUpdate: (update: SpeechUpdate) => void): Voi
   };
 }
 
-export function captureCloudTurn(recorder: AudioRecorder, silenceMs: number, onLevel: (level: number) => void, onThinking: () => void): VoiceTurn {
+export function captureCloudTurn(recorder: AudioRecorder | undefined, silenceMs: number, onLevel: (level: number) => void, onThinking: () => void): VoiceTurn {
   const request = new AbortController();
   let stopRequested = false;
   let stopMeter: (() => void) | undefined;
@@ -47,7 +59,7 @@ export function captureCloudTurn(recorder: AudioRecorder, silenceMs: number, onL
     stopMeter?.();
   }
 
-  function monitorSpeech() {
+  function monitorSpeech(recorder: AudioRecorder) {
     return new Promise<boolean>((resolve, reject) => {
       let heard = false;
       let loudFrames = 0;
@@ -86,21 +98,26 @@ export function captureCloudTurn(recorder: AudioRecorder, silenceMs: number, onL
 
   async function capture(): Promise<TurnResult> {
     let prepared = false;
+    let recordingMode = false;
     let uri: string | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      await setAudioModeAsync({ ...playbackMode, allowsRecording: true });
+      const audio = getAudio();
+      if (!audio || !recorder) return { text: '', error: 'unavailable' };
+      await audio.setAudioModeAsync({ ...playbackMode, allowsRecording: true });
+      recordingMode = true;
       if (stopRequested) return { text: '', error: 'silence' };
-      await recorder.prepareToRecordAsync(recordingOptions);
+      await recorder.prepareToRecordAsync();
       prepared = true;
       if (stopRequested) return { text: '', error: 'silence' };
 
       recorder.record();
-      const heard = await monitorSpeech();
+      const heard = await monitorSpeech(recorder);
       await recorder.stop();
       prepared = false;
       uri = recorder.uri ?? undefined;
-      await setAudioModeAsync(playbackMode).catch(() => undefined);
+      await setPlaybackMode();
+      recordingMode = false;
       if (request.signal.aborted) return { text: '', error: 'cancelled' };
       if (!heard || !uri) return { text: '', error: 'silence' };
 
@@ -117,6 +134,9 @@ export function captureCloudTurn(recorder: AudioRecorder, silenceMs: number, onL
       // Saving a captured reply must still work if the recorder's file disappears.
       let audioUri: string | undefined;
       try {
+        const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+        if (!fileSystem) return { text: transcript };
+        const { Directory, File, Paths } = fileSystem;
         const source = new File(uri);
         const directory = new Directory(Paths.document, 'dream-recordings');
         directory.create({ intermediates: true, idempotent: true });
@@ -135,11 +155,14 @@ export function captureCloudTurn(recorder: AudioRecorder, silenceMs: number, onL
       return { text: '', error: 'failed' };
     } finally {
       clearTimeout(timeout);
-      if (prepared) {
-        await recorder.stop().catch(() => undefined);
-        uri = recorder.uri ?? undefined;
-        await setAudioModeAsync(playbackMode).catch(() => undefined);
+      if (prepared && recorder) {
+        try {
+          await recorder.stop();
+          uri = recorder.uri ?? undefined;
+        } catch { /* The recorder may have been released by Android. */ }
       }
+      try { recorder?.release(); } catch { /* Already released. */ }
+      if (recordingMode) await setPlaybackMode();
       if (uri) discardRecording(uri);
     }
   }

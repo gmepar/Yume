@@ -1,4 +1,3 @@
-import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
 type RecognitionError = 'silence' | 'cancelled' | 'permission' | 'unavailable' | 'failed';
@@ -14,25 +13,49 @@ type DreamSpeechModule = {
   addListener(event: 'onSpeechUpdate', listener: (update: SpeechUpdate) => void): Subscription;
 };
 
-const speech = Platform.OS === 'android' ? requireOptionalNativeModule<DreamSpeechModule>('YumeDreamSpeech') : null;
+function speech() {
+  if (Platform.OS !== 'android') return null;
+  const { expo } = require('./nativeSpeech') as typeof import('./nativeSpeech');
+  return expo?.requireOptionalNativeModule<DreamSpeechModule>('YumeDreamSpeech');
+}
 
 export async function isDeviceSpeechAvailable() {
-  return speech?.isAvailable().catch(() => false) ?? false;
+  try {
+    return await speech()?.isAvailable() === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function listenForDeviceSpeech(): Promise<RecognitionResult> {
-  if (!speech) return { text: '', error: 'unavailable' };
-  return speech.listen().catch(() => ({ text: '', error: 'failed' }));
+  try {
+    const result = await speech()?.listen();
+    if (typeof result?.text === 'string') return result;
+    return { text: '', error: 'unavailable' };
+  } catch {
+    return { text: '', error: 'failed' };
+  }
 }
 
 export async function stopDeviceSpeech() {
-  await speech?.stop().catch(() => undefined);
+  try { await speech()?.stop(); } catch { /* Recognizer already unavailable. */ }
 }
 
 export async function cancelDeviceSpeech() {
-  await speech?.cancel().catch(() => undefined);
+  try { await speech()?.cancel(); } catch { /* Recognizer already unavailable. */ }
 }
 
 export function observeDeviceSpeech(listener: (update: SpeechUpdate) => void): Subscription {
-  return speech?.addListener('onSpeechUpdate', listener) ?? { remove() {} };
+  try {
+    const subscription = speech()?.addListener('onSpeechUpdate', (update) => {
+      if (update && typeof update === 'object') listener(update);
+    });
+    return {
+      remove() {
+        try { subscription?.remove(); } catch { /* Already detached. */ }
+      },
+    };
+  } catch {
+    return { remove() {} };
+  }
 }

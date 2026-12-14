@@ -1,4 +1,3 @@
-import { AudioModule, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
@@ -22,9 +21,10 @@ import {
   saveQuestion,
   vividQuestion,
 } from './dreamInterview';
-import { createCallVoice, warmDeviceVoice } from './speech';
+import { observeCallActivity, requestMicrophone, setPlaybackMode } from './nativeAudio';
+import { createCallVoice } from './speech';
 import { getVoicePreferences } from './voicePreferences';
-import { captureCloudTurn, captureDeviceTurn, discardRecording, playbackMode, recordingOptions, type VoiceTurn } from './wakeAudio';
+import { captureCloudTurn, captureDeviceTurn, createCloudRecorder, discardRecording, type VoiceTurn } from './wakeAudio';
 
 type Phase = 'idle' | 'greeting' | 'listening' | 'thinking' | 'speaking' | 'confirming_save' | 'saved';
 type Source = 'device' | 'cloud' | 'text';
@@ -75,7 +75,6 @@ function cancelSilence(session: Session) {
 }
 
 export function useWakeConversation(options: CallOptions) {
-  const recorder = useAudioRecorder(recordingOptions);
   const callbacks = useRef(options);
   callbacks.current = options;
   const current = useRef<Session | null>(null);
@@ -92,15 +91,14 @@ export function useWakeConversation(options: CallOptions) {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    void warmDeviceVoice();
-    const subscription = AppState.addEventListener('change', (state) => {
+    const unsubscribe = observeCallActivity((state) => {
       const session = current.current;
       if (state === 'background' && session?.phase === 'listening' && session.source !== 'text' && !session.paused) {
         void endInput(session, 'pause', '', true);
       }
     });
     return () => {
-      subscription.remove();
+      unsubscribe();
       const session = current.current;
       current.current = null;
       if (!session) return;
@@ -136,7 +134,7 @@ export function useWakeConversation(options: CallOptions) {
     transition(session, next);
     setLevel(0);
     setCaption(line);
-    await setAudioModeAsync(playbackMode).catch(() => undefined);
+    await setPlaybackMode();
     if (live(session)) await session.voice.speak(line).catch(() => undefined);
   }
 
@@ -269,7 +267,7 @@ export function useWakeConversation(options: CallOptions) {
         if (partialText) setPartial([session.pendingTurnTranscript, partialText].filter(Boolean).join(' '));
         if (typeof nextLevel === 'number') setLevel(nextLevel);
       })
-      : captureCloudTurn(recorder, session.silenceMs, (nextLevel) => {
+      : captureCloudTurn(createCloudRecorder(), session.silenceMs, (nextLevel) => {
         if (live(session) && !session.paused) setLevel(nextLevel);
       }, () => {
         if (live(session) && session.phase === 'listening') transition(session, 'thinking');
@@ -370,9 +368,9 @@ export function useWakeConversation(options: CallOptions) {
     const device = await isDeviceSpeechAvailable();
     if (!live(session)) return;
     if (device || isDreamCloudEnabled) {
-      const permission = await AudioModule.requestRecordingPermissionsAsync().catch(() => undefined);
+      const allowed = await requestMicrophone();
       if (!live(session)) return;
-      if (permission?.granted) selectSource(session, device ? 'device' : 'cloud');
+      if (allowed) selectSource(session, device ? 'device' : 'cloud');
       else selectSource(session, 'text', 'Microphone access is off. You can type your reply.');
     } else {
       selectSource(session, 'text', 'Voice input is unavailable. You can type your reply.');

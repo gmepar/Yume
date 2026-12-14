@@ -1,15 +1,14 @@
-import { createAudioPlayer, setIsAudioActiveAsync } from 'expo-audio';
-import { File } from 'expo-file-system';
-import * as Speech from 'expo-speech';
+import type { Voice } from 'expo-speech';
 import { Platform } from 'react-native';
 import { synthesizeDreamSpeech } from '../analysis';
+import { getAudio } from './nativeAudio';
 import { getVoicePreferences } from './voicePreferences';
 
 const FEMALE_VOICE = /(?:^|[\s:._-])(?:female|samantha|ava|allison|susan|nicky|joelle|serena|kate|fiona|martha|shelley|emily|emma|amy|zira|hazel|aria|jenny|libby|sonia|en-us-x-tpf-local|en-gb-x-gba-local)(?=$|[\s:._-])/i;
-let voiceDiscovery: Promise<Speech.Voice[]> | undefined;
+let voiceDiscovery: Promise<Voice[]> | undefined;
 const network = /network|neural|online/i;
 
-function score(voice: Speech.Voice) {
+function score(voice: Voice) {
   const name = voice.identifier + ' ' + voice.name;
   return (/en-(?:us-x-(?:tpf|sfg)|gb-x-(?:rjs|gba))-network/i.test(name) ? 120 : 0)
     + (network.test(name) ? 70 : 0)
@@ -18,13 +17,22 @@ function score(voice: Speech.Voice) {
     + (/^en[-_](US|GB)/i.test(voice.language) ? 10 : 0);
 }
 
-export function rankEnglishVoices(voices: Speech.Voice[]) {
-  return voices.filter(({ language }) => /^en(?:[-_]|$)/i.test(language))
+export function rankEnglishVoices(voices: Voice[]) {
+  if (!Array.isArray(voices)) return [];
+  return voices.filter((voice) => typeof voice?.identifier === 'string' && voice.identifier.trim()
+    && typeof voice.name === 'string' && typeof voice.language === 'string' && /^en(?:[-_]|$)/i.test(voice.language))
     .sort((a, b) => score(b) - score(a) || a.identifier.localeCompare(b.identifier));
 }
 
-export function warmDeviceVoice() {
-  voiceDiscovery ??= Speech.getAvailableVoicesAsync().then(rankEnglishVoices).catch(() => {
+function speech(): typeof import('expo-speech') {
+  const { synthesis } = require('./nativeSpeech') as typeof import('./nativeSpeech');
+  if (!synthesis) throw new Error('Speech is unavailable.');
+  return synthesis;
+}
+
+export function warmDeviceVoice(): Promise<Voice[]> {
+  // Even the module lookup can throw before a native Promise exists.
+  voiceDiscovery ??= Promise.resolve().then(() => speech().getAvailableVoicesAsync()).then(rankEnglishVoices).catch(() => {
     voiceDiscovery = undefined;
     return [];
   });
@@ -33,7 +41,8 @@ export function warmDeviceVoice() {
 
 function removeSpeechFile(uri: string) {
   try {
-    if (uri.startsWith('file:')) new File(uri).delete();
+    const { fileSystem } = require('../nativeFileSystem') as typeof import('../nativeFileSystem');
+    if (fileSystem && uri.startsWith('file:')) new fileSystem.File(uri).delete();
   } catch {
     // The operating system can reclaim the cached clip first.
   }
@@ -50,18 +59,8 @@ function playVoiceFile(uri: string, signal: AbortSignal): Promise<boolean> {
     let settled = false;
     let started = false;
     let fade: ReturnType<typeof setInterval> | undefined;
-    const player = createAudioPlayer(uri, { updateInterval: 100, keepAudioSessionActive: true });
-    const subscription = player.addListener('playbackStatusUpdate', (status) => {
-      if (status.playing && !started) {
-        started = true;
-        let tick = 0;
-        fade = setInterval(() => {
-          player.volume = 0.1 + ++tick * 0.085;
-          if (tick >= 8) clearInterval(fade);
-        }, 30);
-      }
-      if (status.didJustFinish) finish(true);
-    });
+    const player = getAudio()?.createAudioPlayer(uri, { updateInterval: 100, keepAudioSessionActive: true });
+    let subscription: { remove(): void } | undefined;
     const startup = setTimeout(() => { if (!started) finish(false); }, 1_600);
     const timeout = setTimeout(() => finish(started), 12_000);
     function abort() {
@@ -74,14 +73,31 @@ function playVoiceFile(uri: string, signal: AbortSignal): Promise<boolean> {
       clearInterval(fade);
       clearTimeout(timeout);
       signal.removeEventListener('abort', abort);
-      subscription.remove();
-      player.remove();
+      try { subscription?.remove(); } catch { /* Player was already released. */ }
+      try { player?.remove(); } catch { /* Player was already released. */ }
       removeSpeechFile(uri);
       resolve(played);
     }
 
     signal.addEventListener('abort', abort, { once: true });
     try {
+      if (!player) return finish(false);
+      subscription = player.addListener('playbackStatusUpdate', (status) => {
+        if (settled || !status) return;
+        if (status.playing && !started) {
+          started = true;
+          let tick = 0;
+          fade = setInterval(() => {
+            try {
+              player.volume = 0.1 + ++tick * 0.085;
+              if (tick >= 8) clearInterval(fade);
+            } catch {
+              finish(false);
+            }
+          }, 30);
+        }
+        if (status.didJustFinish) finish(true);
+      });
       player.volume = 0.1;
       player.setPlaybackRate(getVoicePreferences().pace === 'normal' ? 1.12 : 0.96);
       player.play();
@@ -91,7 +107,7 @@ function playVoiceFile(uri: string, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-function speakWithVoice(message: string, signal: AbortSignal, voice?: Speech.Voice): Promise<boolean> {
+function speakWithVoice(message: string, signal: AbortSignal, voice?: Voice): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve(false);
@@ -112,14 +128,14 @@ function speakWithVoice(message: string, signal: AbortSignal, voice?: Speech.Voi
     function stop() {
       if (settled || stopping) return;
       stopping = true;
-      void Speech.stop().catch(() => undefined).finally(() => {
+      void Promise.resolve().then(() => speech().stop()).catch(() => undefined).finally(() => {
         stopping = false;
         finish(started);
       });
     }
     signal.addEventListener('abort', stop, { once: true });
     try {
-      Speech.speak(message, {
+      const request = speech().speak(message, {
         language: voice?.language ?? (Platform.OS === 'android' ? 'en' : 'en-US'),
         voice: voice?.identifier,
         pitch: 0.94,
@@ -131,6 +147,7 @@ function speakWithVoice(message: string, signal: AbortSignal, voice?: Speech.Voi
         onStopped: () => finish(started),
         onError: () => finish(false),
       });
+      void Promise.resolve(request).catch(() => finish(false));
     } catch {
       finish(started);
     }
@@ -147,7 +164,7 @@ export function createCallVoice(cloud: boolean) {
     if (!cloud || voiceId || controller.signal.aborted) return;
     const previous = pending.get(message);
     if (previous) return previous;
-    const request = synthesizeDreamSpeech(message, controller.signal).then((uri) => {
+    const request = Promise.resolve().then(() => synthesizeDreamSpeech(message, controller.signal)).then((uri) => {
       if (!uri) return;
       if (controller.signal.aborted) removeSpeechFile(uri);
       else available.set(message, uri);
@@ -160,7 +177,7 @@ export function createCallVoice(cloud: boolean) {
     if (controller.signal.aborted) return false;
     const devices = warmDeviceVoice();
     prepare(message);
-    await setIsAudioActiveAsync(true).catch(() => undefined);
+    try { await getAudio()?.setIsAudioActiveAsync(true); } catch { /* Continue with device speech. */ }
     const request = pending.get(message);
     if (request && waitForCloud && !available.has(message)) {
       let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -176,7 +193,7 @@ export function createCallVoice(cloud: boolean) {
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const voices = await Promise.race([devices, new Promise<Speech.Voice[]>((resolve) => {
+    const voices = await Promise.race([devices, new Promise<Voice[]>((resolve) => {
       timer = setTimeout(() => resolve([]), 1500);
     })]);
     clearTimeout(timer);

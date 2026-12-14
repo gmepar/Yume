@@ -1,4 +1,3 @@
-import { AudioModule } from 'expo-audio';
 import { usePathname } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Keyboard, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -7,6 +6,7 @@ import { requestWakePermissions } from '../features/alarm/schedule';
 import { saveWakeAlarm } from '../features/alarm/saveWakeAlarm';
 import { formatWakeTime, parseWakeTime, WakeTimePicker } from '../features/alarm/WakeTimePicker';
 import { VoiceControls } from '../features/call/VoiceControls';
+import { requestMicrophone } from '../features/call/nativeAudio';
 import { useYumeStore } from '../store/useYumeStore';
 import { colors, compactFontScale, sizes, spacing, typography } from '../theme/tokens';
 import { Brand } from '../ui/Brand';
@@ -15,8 +15,9 @@ import { Action, Page, PageTitle, Surface } from '../ui/primitives';
 
 export function FirstLaunch() {
   const path = usePathname();
+  const hydrated = useYumeStore((state) => state.hydrated);
   const complete = useYumeStore((state) => state.setupComplete);
-  if (complete || path !== '/') return null;
+  if (!hydrated || complete || path !== '/') return null;
   return <Setup />;
 }
 
@@ -91,9 +92,9 @@ function Setup() {
                   <Text style={typography.body}>Use the microphone to tell Yume what you remember.</Text>
                   <Action icon={Mic} disabled={busy || microphone} label={microphone ? 'Microphone allowed' : 'Allow microphone'}
                     onPress={() => void run(async () => {
-                      const result = await AudioModule.requestRecordingPermissionsAsync();
-                      setMicrophone(result.granted);
-                      if (!result.granted) setNotice('Microphone access is off. Typed replies are always available.');
+                      const allowed = await requestMicrophone();
+                      setMicrophone(allowed);
+                      if (!allowed) setNotice('Microphone access is off. Typed replies are always available.');
                     })} />
                   <Text style={typography.body}>Allow notifications to start a daily morning call at {time.hour.padStart(2, '0')}:{time.minute.padStart(2, '0')}. You can change the days in Rest.</Text>
                   <Action icon={Clock3} disabled={busy} label={notifications ? 'Turn off daily call' : 'Allow notifications & call'}

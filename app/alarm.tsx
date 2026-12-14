@@ -1,4 +1,4 @@
-import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
+import type { AudioPlayer } from 'expo-audio';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -7,6 +7,7 @@ import { saveWakeAlarm } from '../src/features/alarm/saveWakeAlarm';
 import { ringtonePresets, type RingtoneId } from '../src/features/alarm/schedule';
 import { formatWakeTime, parseWakeTime, WakeTimePicker } from '../src/features/alarm/WakeTimePicker';
 import { WeekdayPills } from '../src/features/alarm/WeekdayPills';
+import { getAudio, playbackMode } from '../src/features/call/nativeAudio';
 import { useYumeStore, type WakeAlarm } from '../src/store/useYumeStore';
 import { colors, compactFontScale, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
 import { Play, Square } from '../src/ui/icons';
@@ -38,7 +39,7 @@ function AlarmEditor({ initial }: { initial: WakeAlarm }) {
   const [error, setError] = useState('');
   const busy = useRef(false);
   const focused = useRef(false);
-  const player = useAudioPlayer(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewRequest = useRef(0);
 
@@ -47,12 +48,13 @@ function AlarmEditor({ initial }: { initial: WakeAlarm }) {
     if (previewTimer.current) clearTimeout(previewTimer.current);
     previewTimer.current = null;
     try {
-      player.pause();
+      playerRef.current?.remove();
     } catch {
       // Native audio may already be released during unmount.
     }
+    playerRef.current = null;
     setPlaying(undefined);
-  }, [player]);
+  }, []);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -70,9 +72,12 @@ function AlarmEditor({ initial }: { initial: WakeAlarm }) {
     const request = previewRequest.current;
     setPlaying(preset.id);
     try {
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+      const audio = getAudio();
+      if (!audio) throw new Error('Audio is unavailable.');
+      await audio.setAudioModeAsync(playbackMode);
       if (previewRequest.current !== request) return;
-      player.replace(preset.source);
+      const player = audio.createAudioPlayer(preset.source);
+      playerRef.current = player;
       player.loop = true;
       player.volume = 0.5;
       player.play();

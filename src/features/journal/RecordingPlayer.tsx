@@ -1,7 +1,8 @@
-import { setAudioModeAsync, type AudioSource, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import type { AudioPlayer, AudioSource, AudioStatus } from 'expo-audio';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { getAudio, playbackMode } from '../call/nativeAudio';
 import { ChevronLeft, ChevronRight, Pause, Play } from '../../ui/icons';
 import { colors, compactFontScale, opacity, radii, sizes, spacing, stroke, typography } from '../../theme/tokens';
 
@@ -14,33 +15,55 @@ function timeLabel(seconds: number) {
 }
 
 function ClipPlayer({ source, ambient }: { source: AudioSource; ambient: boolean }) {
-  const player = useAudioPlayer(source, { updateInterval: 180 });
-  const status = useAudioPlayerStatus(player);
+  const playerRef = useRef<AudioPlayer | null>(null);
+  const [status, setStatus] = useState<AudioStatus>();
   const [error, setError] = useState(false);
   const focused = useRef(false);
   const starting = useRef(false);
-  const hasDuration = Number.isFinite(status.duration) && status.duration > 0;
-  const fraction = hasDuration && Number.isFinite(status.currentTime)
-    ? Math.max(0, Math.min(1, status.currentTime / status.duration))
+  const { duration = 0, currentTime = 0, playing = false } = status ?? {};
+  const hasDuration = Number.isFinite(duration) && duration > 0;
+  const fraction = hasDuration && Number.isFinite(currentTime)
+    ? Math.max(0, Math.min(1, currentTime / duration))
     : 0;
-  const playbackFailed = error || Boolean(status.error);
-  const Icon = status.playing ? Pause : Play;
-  const time = `${timeLabel(status.currentTime)} / ${hasDuration ? timeLabel(status.duration) : '–:––'}`;
+  const playbackFailed = error || Boolean(status?.error);
+  const Icon = playing ? Pause : Play;
+  const time = `${timeLabel(currentTime)} / ${hasDuration ? timeLabel(duration) : '–:––'}`;
+
+  useEffect(() => {
+    // A missing player or an unreadable recording should leave the dream readable.
+    let subscription: { remove(): void } | undefined;
+    try {
+      const player = getAudio()?.createAudioPlayer(source, { updateInterval: 180 });
+      if (!player) return setError(true);
+      playerRef.current = player;
+      setStatus(player.currentStatus);
+      subscription = player.addListener('playbackStatusUpdate', setStatus);
+    } catch {
+      setError(true);
+    }
+    return () => {
+      try { subscription?.remove(); } catch { /* Player already released. */ }
+      try { playerRef.current?.remove(); } catch { /* Player already released. */ }
+      playerRef.current = null;
+    };
+  }, [source]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
     return () => {
       focused.current = false;
       try {
-        if (player.playing) player.pause();
+        const player = playerRef.current;
+        if (player?.playing) player.pause();
       } catch {
-        // The audio hook can release the native player during route dismissal.
+        // The native player can be released during route dismissal.
       }
     };
-  }, [player]));
+  }, []));
 
   async function togglePlayback() {
-    if (starting.current) return;
+    const player = playerRef.current;
+    if (!player || starting.current) return;
     starting.current = true;
     try {
       setError(false);
@@ -48,10 +71,10 @@ function ClipPlayer({ source, ambient }: { source: AudioSource; ambient: boolean
         player.pause();
         return;
       }
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, shouldPlayInBackground: false });
-      if (!focused.current) return;
-      if (status.didJustFinish || (hasDuration && player.currentTime >= player.duration)) await player.seekTo(0);
-      if (!focused.current) return;
+      await getAudio()?.setAudioModeAsync({ ...playbackMode, shouldPlayInBackground: false });
+      if (!focused.current || playerRef.current !== player) return;
+      if (status?.didJustFinish || (hasDuration && player.currentTime >= player.duration)) await player.seekTo(0);
+      if (!focused.current || playerRef.current !== player) return;
       player.volume = ambient ? 0.35 : 1;
       player.play();
     } catch {
@@ -65,7 +88,7 @@ function ClipPlayer({ source, ambient }: { source: AudioSource; ambient: boolean
     <View style={styles.clip}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${status.playing ? 'Pause' : 'Play'} ${ambient ? 'ambient preview' : 'voice memo'}`}
+        accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${ambient ? 'ambient preview' : 'voice memo'}`}
         onPress={() => { void togglePlayback(); }}
         android_ripple={{ color: colors.outline }} style={styles.play}
       >
@@ -85,7 +108,7 @@ function ClipPlayer({ source, ambient }: { source: AudioSource; ambient: boolean
         </View>
         <View style={styles.readoutLine}>
           <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={compactFontScale} style={styles.time}>
-            {playbackFailed ? 'Audio is unavailable.' : ambient ? 'Ambient preview' : status.isBuffering ? 'Loading audio…' : 'Voice recording'}
+            {playbackFailed ? 'Audio is unavailable.' : ambient ? 'Ambient preview' : status?.isBuffering ? 'Loading audio…' : 'Voice recording'}
           </Text>
           {!playbackFailed && <Text maxFontSizeMultiplier={compactFontScale} style={styles.time}>{time}</Text>}
         </View>
