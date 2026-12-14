@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import { FirstLaunch } from '../../src/components/FirstLaunch';
 import { AlarmAccessBanner } from '../../src/features/alarm/AlarmAccessBanner';
 import { saveWakeAlarm } from '../../src/features/alarm/saveWakeAlarm';
 import { WeekdayPills } from '../../src/features/alarm/WeekdayPills';
@@ -94,6 +95,7 @@ export default function HomeScreen() {
 
   return (
     <Page maxWidth={480}>
+      <FirstLaunch />
       <View style={styles.header}>
         <Text maxFontSizeMultiplier={compactFontScale} style={styles.eyebrow}>{longDate.format(now)}</Text>
         <Text accessibilityRole="header" maxFontSizeMultiplier={compactFontScale} style={styles.title}>Rest</Text>

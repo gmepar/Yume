@@ -47,6 +47,8 @@ export type WakeAlarm = {
 type YumeState = {
   hydrated: boolean;
   hydrationFailed: boolean;
+  setupComplete: boolean;
+  completeSetup: () => Promise<void>;
   persona: DreamPersona;
   alarm: WakeAlarm;
   entries: DreamEntry[];
@@ -95,7 +97,7 @@ export function currentStreak(dates: Set<string>, today = new Date()) {
 const syncInProgress = new Set<string>();
 const deleting = new Set<string>();
 
-type JournalData = Pick<YumeState, 'alarm' | 'entries' | 'persona' | 'realityChecks' | 'pendingDeletes'>;
+type JournalData = Pick<YumeState, 'alarm' | 'entries' | 'persona' | 'realityChecks' | 'pendingDeletes' | 'setupComplete'>;
 const persisted = createJSONStorage<JournalData>(() => journalStorage)!;
 let writable = false;
 
@@ -147,6 +149,14 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
   return {
     hydrated: false,
     hydrationFailed: false,
+    setupComplete: false,
+    completeSetup: async () => {
+      try { await set({ setupComplete: true }); }
+      catch {
+        await Promise.resolve(set({ setupComplete: false })).catch(() => undefined);
+        throw new Error('Could not save setup. Check your available storage.');
+      }
+    },
     persona: 'zen',
     alarm: { enabled: false, hour: 7, minute: 0, weekdays: [0, 1, 2, 3, 4, 5, 6], ringtone: 'furin', notificationIds: [] },
     entries: [],
@@ -276,7 +286,7 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     // A failed read must not write an empty journal back over the saved one.
     setItem: (key, value) => writable ? persisted.setItem(key, value) : undefined,
   },
-  partialize: ({ alarm, entries, persona, realityChecks, pendingDeletes }) => ({ alarm, entries, persona, realityChecks, pendingDeletes }),
+  partialize: ({ alarm, entries, persona, realityChecks, pendingDeletes, setupComplete }) => ({ alarm, entries, persona, realityChecks, pendingDeletes, setupComplete }),
   onRehydrateStorage: () => (restored) => {
     writable = Boolean(restored);
     if (!restored) {
@@ -285,6 +295,8 @@ export const useYumeStore = create<YumeState>()(persist((set, get) => {
     }
     useYumeStore.setState((state) => ({
       hydrated: true,
+      // Preserve previously configured alarms and keep setup out of existing journals.
+      setupComplete: state.setupComplete || state.alarm.enabled || state.entries.length > 0,
       hydrationFailed: false,
       entries: state.entries.map((entry) => {
         if (entry.demo && entry.analysis?.detected_language !== 'en') {
