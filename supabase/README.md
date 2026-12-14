@@ -15,7 +15,7 @@ For the GitHub Android build, set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SU
 | Dream illustration | `gpt-image-2.6-flare` | `OPENAI_IMAGE_MODEL` |
 | Greeting and pause prompts | `gpt-realtime-2.1-mini` with Shimmer | |
 
-Choose overrides that support the existing endpoints and response formats. The text model needs Structured Outputs. The image model needs to support JPEG output. The function can transcribe a recorded turn and use the conversation so far to generate a follow-up. The handset voices follow-ups and saves a local reading before requesting cloud analysis. Hosted speech is available for Yume’s fixed English call lines.
+Choose overrides that support the existing endpoints and response formats. The text model needs Structured Outputs. The image model needs to support JPEG output. The function can transcribe a recorded turn and use the conversation so far to generate a follow-up. Yume saves a local reading before requesting cloud analysis. Automatic voice selection tries hosted speech for the greeting, preview, short English follow-up questions, and farewell. Choosing an installed voice uses the phone’s speech engine. Deploy the updated `dream-voice` function to enable the new script.
 
 ## Local development
 
