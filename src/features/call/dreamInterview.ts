@@ -1,22 +1,26 @@
 import { dreamArtStyle, type DreamAnalysis, type DreamBiome } from '../../../supabase/functions/_shared/analysis';
+import { isShortQuestion, savedFarewell } from '../../../supabase/functions/_shared/call-script';
 import type { DreamMessage } from '../analysis';
 
-const finishCue = /(^|[.!?;,]\s*|\s+(?:(?:and|but)\s+)?)(?:(?:well|okay|ok|yes|yeah)[\s,]+)?(?:that(?:'s| is) (?:all|everything)(?: i remember)?|i(?:'m| am) done|nothing (?:else|more)(?: i remember)?|i (?:don't|do not|can't|cannot) remember (?:anything else|any more|more)|(?:please )?(?:save (?:it|that|the dream|my dream)|finish and save))(?:[.!?;, ]+(?:please|thanks|thank you|save it|that's all))*[.!? ]*$/i;
+const finishCue = /(^|[.!?;,]\s*|\s+(?:(?:and|but)\s+)?)(?:(?:well|okay|ok|yes|yeah)[\s,]+)?(?:that(?:'s| is) (?:all|everything)(?: i remember)?|i(?:'m| am) done|nothing (?:else|more)(?: i remember)?|i (?:don't|do not|can't|cannot) remember(?: (?:anything(?: else)?|any more|more|my dream))?|(?:please )?(?:save (?:it|that|the dream|my dream)|finish and save))(?:[.!?;, ]+(?:please|thanks|thank you|save it|that's all))*[.!? ]*$/i;
+// A lone command ends the turn, but a story can still take place at a bus stop.
+const stopCue = /(^|[.!?;,]\s*)(?:please )?(?:stop|no dream today)(?:,? please)?[.!? ]*$/i;
 const reportedSpeech = /\b(?:said|says|asked|whispered|shouted|yelled|told me)\s*,?$/i;
 const yes = /^(?:yes(?:[, ]+(?:please|i am|i'm ready))?|yeah|yep|sure|okay|ok|go ahead|please do|please)[.!? ]*$/i;
-const no = /^(?:no(?:[, ]+not yet)?|not yet|i(?:'m| am) not ready|keep going)[.!? ]*$/i;
+const no = /^(?:no(?:[, ]+thanks)?|nope)[.!? ]*$/i;
+const more = /^(?:no[, ]+not yet|not yet|i(?:'m| am) not ready|keep going)[.!? ]*$/i;
 
 export function readDreamReply(content: string, askingToSave: boolean) {
   const text = content.trim().replace(/\s+/g, ' ');
   const control = text.replace(/[\u2018\u2019]/g, "'").toLowerCase();
-  const cue = finishCue.exec(control);
+  const cue = stopCue.exec(control) ?? finishCue.exec(control);
   if (cue) {
     const boundary = /^[.!?;,]/.test(cue[1] ?? '') ? 1 : 0;
     const detail = text.slice(0, cue.index + boundary).trim();
     if (!reportedSpeech.test(detail)) return { detail, finish: true };
   }
-  if (askingToSave && yes.test(control)) return { detail: '', finish: true };
-  if (askingToSave && no.test(control)) return { detail: '', finish: false };
+  if (askingToSave && (yes.test(control) || no.test(control))) return { detail: '', finish: true };
+  if (askingToSave && more.test(control)) return { detail: '', finish: false };
   return { detail: text, finish: false };
 }
 
@@ -56,34 +60,23 @@ const feelings = [
   { match: /\b(confused|strange|uncertain|puzzled)\b/i, label: 'uncertainty', score: 5 },
 ] as const;
 
-const openQuestions = [
-  'What could you see or hear around you?',
-  'Was anyone else there with you?',
-  'What did you feel in that moment?',
-  'Did something change as the dream went on?',
-  'What is the last thing you remember before waking?',
-  'Do you remember a color, sound, or other small detail?',
-  'Was there a moment that caught you by surprise?',
-  'What part of the dream stayed with you after you woke up?',
-];
-
-export const saveQuestion = 'Are you ready for me to save your dream?';
-export const closingLine = 'Thank you for sharing your dream. I saved it to your journal. Have a peaceful morning.';
+export const saveQuestion = 'Is there anything else you remember, or shall I save it?';
+export const vividQuestion = 'That sounds vivid — anything else that stayed with you, or shall I save it?';
+export const closingLine = savedFarewell;
 
 export function offlineDreamFollowUp(messages: readonly DreamMessage[], persona: 'zen' | 'baku') {
-  const latest = [...messages].reverse().find(({ role }) => role === 'user')?.content ?? '';
-  const prompts = messages.filter(({ role }) => role === 'assistant');
-  const unasked = (question: string) => !prompts.some(({ content }) => content.includes(question));
-  const theme = motifs.find(({ match, question }) => match.test(latest) && unasked(question));
-  if (theme) {
-    const opener = persona === 'baku' ? 'I’m curious about' : 'I’m thinking about';
-    return `${opener} ${theme.subject}. ${theme.question}`;
-  }
-  const feeling = feelings.find(({ match }) => match.test(latest));
-  const contrast = 'Was that feeling there the whole time, or did it change?';
-  if (feeling && unasked(contrast)) return `I hear the ${feeling.label} in that moment. ${contrast}`;
-  const question = openQuestions.find(unasked);
-  return question ? `Thank you for that detail. ${question}` : saveQuestion;
+  const latest = messages.at(-1)?.content ?? '';
+  const theme = motifs.find(({ match }) => match.test(latest));
+  if (theme) return theme.question;
+  if (feelings.some(({ match }) => match.test(latest))) return 'Did that feeling stay with you as you woke up?';
+  return persona === 'baku'
+    ? 'Was there a small detail that surprised you?'
+    : 'What feeling stayed with you when you woke up?';
+}
+
+// An older hosted service might still return several sentences, or a second question.
+export function gentleQuestion(reply?: string) {
+  return reply && isShortQuestion(reply) ? reply.trim() : undefined;
 }
 
 export function narrateDream(parts: readonly string[]) {

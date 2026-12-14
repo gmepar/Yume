@@ -2,7 +2,7 @@ import { RecordingPresets, setAudioModeAsync } from 'expo-audio';
 import type { AudioRecorder } from 'expo-audio';
 import { Directory, File, Paths } from 'expo-file-system';
 import { transcribeDream } from '../analysis';
-import { cancelDeviceSpeech, listenForDeviceSpeech, observeDeviceSpeech, stopDeviceSpeech } from './deviceSpeech';
+import { cancelDeviceSpeech, listenForDeviceSpeech, observeDeviceSpeech, stopDeviceSpeech, type SpeechUpdate } from './deviceSpeech';
 
 export const playbackMode = { playsInSilentMode: true, allowsRecording: false };
 export const recordingOptions = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, isMeteringEnabled: true };
@@ -28,7 +28,7 @@ export function discardRecording(uri: string) {
   }
 }
 
-export function captureDeviceTurn(onUpdate: (update: { partialText?: string; level?: number }) => void): VoiceTurn {
+export function captureDeviceTurn(onUpdate: (update: SpeechUpdate) => void): VoiceTurn {
   const subscription = observeDeviceSpeech(onUpdate);
   return {
     result: listenForDeviceSpeech().finally(() => subscription.remove()),
@@ -37,7 +37,7 @@ export function captureDeviceTurn(onUpdate: (update: { partialText?: string; lev
   };
 }
 
-export function captureCloudTurn(recorder: AudioRecorder, onLevel: (level: number) => void, onThinking: () => void): VoiceTurn {
+export function captureCloudTurn(recorder: AudioRecorder, silenceMs: number, onLevel: (level: number) => void, onThinking: () => void): VoiceTurn {
   const request = new AbortController();
   let stopRequested = false;
   let stopMeter: (() => void) | undefined;
@@ -68,7 +68,8 @@ export function captureCloudTurn(recorder: AudioRecorder, onLevel: (level: numbe
             heard = true;
             lastSpeech = now;
           }
-          if (now - started >= 25_000 || (heard ? now - lastSpeech >= 2_100 : now - started >= 10_000)) finish();
+          // The hosted transcriber receives a single clip, so keep recording across pauses.
+          if (now - started >= 180_000 || (heard ? now - lastSpeech >= silenceMs : now - started >= 12_000)) finish();
         } catch (error) {
           clearInterval(timer);
           reject(error);

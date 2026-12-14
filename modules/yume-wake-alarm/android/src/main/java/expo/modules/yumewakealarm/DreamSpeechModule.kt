@@ -100,7 +100,13 @@ class DreamSpeechModule : Module() {
         if (active() && !finalizing) schedule(45_000) { stop() }
       }
 
-      override fun onBeginningOfSpeech() {}
+      override fun onBeginningOfSpeech() {
+        if (active() && !finalizing) {
+          // Interrupt the JS silence window before the first partial words arrive.
+          sendEvent("onSpeechUpdate", mapOf("speechBegan" to true))
+          schedule(45_000) { stop() }
+        }
+      }
 
       override fun onRmsChanged(rmsdB: Float) {
         val now = SystemClock.elapsedRealtime()

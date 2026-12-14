@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 type RecognitionError = 'silence' | 'cancelled' | 'permission' | 'unavailable' | 'failed';
 type RecognitionResult = { text: string; error?: RecognitionError };
-type SpeechUpdate = { partialText?: string; level?: number };
+export type SpeechUpdate = { speechBegan?: boolean; partialText?: string; level?: number };
 type Subscription = { remove(): void };
 
 type DreamSpeechModule = {
