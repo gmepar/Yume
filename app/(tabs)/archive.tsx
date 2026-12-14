@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PatternsCard } from '../../src/features/journal/PatternsCard';
 import { HanafudaCard } from '../../src/features/archive/HanafudaCard';
 import { countSymbolDreams, symbolDeck } from '../../src/features/archive/symbolDeck';
 import { reflectionXpPerEntry, useYumeStore } from '../../src/store/useYumeStore';
@@ -75,6 +76,7 @@ export default function ArchiveScreen() {
   return (
     <Page maxWidth={archiveMaxWidth}>
       <PageTitle title="Archive" description="Collect the symbols that recur in your dreams." />
+      <PatternsCard />
       <LucidityResonance reflectionXP={reflectionXP} />
       <View style={styles.deckHeader}>
         <View style={styles.deckHeading}>

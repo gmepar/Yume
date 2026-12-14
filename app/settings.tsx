@@ -4,6 +4,7 @@ import { isDreamCloudEnabled, type DreamPersona } from '../src/features/analysis
 import { useYumeStore } from '../src/store/useYumeStore';
 import { colors, compactFontScale, radii, sizes, spacing, stroke, typography } from '../src/theme/tokens';
 import { pageText, Surface } from '../src/ui/primitives';
+import { ExportControls } from '../src/features/journal/ExportControls';
 import { VoiceControls } from '../src/features/call/VoiceControls';
 import { StackPage } from '../src/ui/StackPage';
 
@@ -41,6 +42,7 @@ export default function SettingsScreen() {
           <Text style={pageText.body}>{isDreamCloudEnabled ? 'Yume saves dreams on this device first. The cloud service adds analysis and syncs entries when connected.' : 'Your journal and dream readings stay on this device.'}</Text>
           <Text maxFontSizeMultiplier={compactFontScale} style={styles.value}>{isDreamCloudEnabled ? 'Cloud configured' : 'On-device journal'}</Text>
         </Surface>
+        <ExportControls />
       </View>
     </StackPage>
   );
