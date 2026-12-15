@@ -131,7 +131,17 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install 'emulator' "$image"
-          echo no | avdmanager create avd --name yume --package "$image" --device pixel_5 --force
+          # SDK tools and the emulator can choose different default AVD directories on Linux.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/yume.avd"
+          echo no | avdmanager create avd --name yume --package "$image" --device pixel_5 --path "$avd" --force
+          test -s "$avd/config.ini"
+          # Some SDK versions honor --path for the device but write its index elsewhere.
+          if [[ ! -s "$ANDROID_AVD_HOME/yume.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/yume.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx yume
           adb start-server
           log="$RUNNER_TEMP/emulator.log"
           "$ANDROID_HOME/emulator/emulator" -avd yume -accel on -gpu software -no-window -no-snapshot -no-audio -no-boot-anim > "$log" 2>&1 &
