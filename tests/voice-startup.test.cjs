@@ -172,7 +172,7 @@ test('a malformed voice record cannot reach the picker or discard valid English 
     'react-native': native, '../analysis': {},
     'expo-speech': { getAvailableVoicesAsync: async () => [null, {}, { ...valid, name: {} }, valid] },
   });
-  assert.deepEqual(await speech.warmDeviceVoice(), [valid]);
+  assert.deepEqual((await speech.warmDeviceVoice()).map(item => item.device), [valid]);
 });
 
 test('old, unreadable and corrupt voice settings load validated values without rewriting storage', async () => {

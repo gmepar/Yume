@@ -16,9 +16,9 @@ function setup({ speech, audio, preferences, synthesize } = {}) {
   });
 }
 
-test('device discovery ranks soft network and enhanced English voices above local defaults', async () => {
+test('device discovery keeps network and enhanced English voices and removes robotic defaults', async () => {
   const list = await setup().warmDeviceVoice();
-  assert.deepEqual(list.map(v => v.name), ['en-us-x-tpf-network', 'custom-local', 'robot-local']);
+  assert.deepEqual(list.map(v => v.id), ['en-us-x-tpf-network', 'custom-local']);
 });
 
 test('calm voice resolves only after onDone and falls back to enhanced local on network errors', async () => {
@@ -56,6 +56,92 @@ test('manual voice choice and normal pace override automatic cloud speech', asyn
   voice.close();
 });
 
+test('new users and obsolete saved voices get the recommended device voice even with cloud configured', async () => {
+  for (const voiceId of [null, 'robot-local', 'en-us-language']) {
+    const spoken = [];
+    let uploads = 0;
+    const voice = setup({
+      preferences: { voiceId },
+      speech: { speak(_, options) { spoken.push(options.voice); options.onDone(); } },
+      synthesize: async () => { uploads++; },
+    }).createCallVoice(true);
+    assert.equal(await voice.speak('Good morning.'), true);
+    assert.deepEqual(spoken, ['en-us-x-tpf-network']);
+    assert.equal(uploads, 0);
+    voice.close();
+  }
+});
+
+test('a selected local variant upgrades to network and retains the same offline speaker for calls', async () => {
+  const spoken = [];
+  const local = english('en-us-x-tpf-local');
+  const api = setup({
+    preferences: { voiceId: local.identifier },
+    speech: {
+      getAvailableVoicesAsync: async () => [...voices, local],
+      speak(_, options) {
+        spoken.push(options.voice);
+        if (spoken.length === 1) options.onError(new Error('offline'));
+        else options.onDone();
+      },
+    },
+  });
+  assert.equal((await api.warmDeviceVoice()).length, 2);
+  const voice = api.createCallVoice(false);
+  assert.equal(await voice.speak('Take your time.'), true);
+  assert.deepEqual(spoken, ['en-us-x-tpf-network', local.identifier]);
+  voice.close();
+});
+
+test('an unavailable audition never plays a different voice or sends a cloud request', async () => {
+  const spoken = [];
+  const api = setup({
+    preferences: { voiceId: 'yume:cloud' },
+    speech: { speak(_, options) { spoken.push(options.voice); options.onError(new Error('offline')); } },
+    synthesize: async () => { spoken.push('cloud'); },
+  });
+  const choices = await api.warmDeviceVoice();
+  const voice = api.createCallVoice(true, choices[0]);
+  assert.equal(await voice.speak('A sample.'), false);
+  assert.deepEqual(spoken, ['en-us-x-tpf-network']);
+  voice.close();
+});
+
+test('a second audition waits for the global stop before speaking', async () => {
+  const events = [];
+  let finishStop;
+  const api = setup({ speech: {
+    stop() { return new Promise(resolve => { finishStop = resolve; }); },
+    speak(_, options) {
+      events.push(options.voice);
+      if (events.length > 1) options.onDone();
+    },
+  } });
+  const [first, second] = await api.warmDeviceVoice();
+  const a = api.createCallVoice(false, first);
+  const start = a.speak('First');
+  await new Promise(resolve => setImmediate(resolve));
+  a.close();
+  const b = api.createCallVoice(false, second);
+  const next = b.speak('Second');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, [first.id]);
+  finishStop();
+  assert.deepEqual(await Promise.all([start, next]), [false, true]);
+  assert.deepEqual(events, [first.id, second.id]);
+  b.close();
+});
+
+test('empty discoveries retry and opening the picker can refresh installed voices', async () => {
+  let list = [];
+  const api = setup({ speech: { getAvailableVoicesAsync: async () => list } });
+  assert.deepEqual(await api.warmDeviceVoice(), []);
+  list = voices;
+  assert.equal((await api.warmDeviceVoice()).length, 2);
+  list = [english('en-us-x-sfg-network')];
+  assert.equal((await api.warmDeviceVoice(true))[0].id, list[0].identifier);
+});
+
 test('cloud audio fades in, holds the turn until playback ends, and releases the player', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   let status, removed = false, done = false;
@@ -66,6 +152,7 @@ test('cloud audio fades in, holds the turn until playback ends, and releases the
     remove() { removed = true; },
   };
   const voice = setup({
+    preferences: { voiceId: 'yume:cloud' },
     synthesize: async () => 'file:///morning.wav',
     audio: { createAudioPlayer: () => player },
   }).createCallVoice(true);

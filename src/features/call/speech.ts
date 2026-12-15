@@ -3,26 +3,10 @@ import { Platform } from 'react-native';
 import { synthesizeDreamSpeech } from '../analysis';
 import { getAudio } from './nativeAudio';
 import { getVoicePreferences } from './voicePreferences';
+import { buildVoiceCatalog, cloudVoiceId, resolveVoice, type VoiceChoice } from '../../voice/voiceCatalog';
 
-const FEMALE_VOICE = /(?:^|[\s:._-])(?:female|samantha|ava|allison|susan|nicky|joelle|serena|kate|fiona|martha|shelley|emily|emma|amy|zira|hazel|aria|jenny|libby|sonia|en-us-x-tpf-local|en-gb-x-gba-local)(?=$|[\s:._-])/i;
 let voiceDiscovery: Promise<Voice[]> | undefined;
-const network = /network|neural|online/i;
-
-function score(voice: Voice) {
-  const name = voice.identifier + ' ' + voice.name;
-  return (/en-(?:us-x-(?:tpf|sfg)|gb-x-(?:rjs|gba))-network/i.test(name) ? 120 : 0)
-    + (network.test(name) ? 70 : 0)
-    + (voice.quality === 'Enhanced' ? 60 : 0)
-    + (FEMALE_VOICE.test(name) ? 20 : 0)
-    + (/^en[-_](US|GB)/i.test(voice.language) ? 10 : 0);
-}
-
-export function rankEnglishVoices(voices: Voice[]) {
-  if (!Array.isArray(voices)) return [];
-  return voices.filter((voice) => typeof voice?.identifier === 'string' && voice.identifier.trim()
-    && typeof voice.name === 'string' && typeof voice.language === 'string' && /^en(?:[-_]|$)/i.test(voice.language))
-    .sort((a, b) => score(b) - score(a) || a.identifier.localeCompare(b.identifier));
-}
+let stoppingSpeech: Promise<unknown> | undefined;
 
 function speech(): typeof import('expo-speech') {
   const { synthesis } = require('./nativeSpeech') as typeof import('./nativeSpeech');
@@ -30,13 +14,31 @@ function speech(): typeof import('expo-speech') {
   return synthesis;
 }
 
-export function warmDeviceVoice(): Promise<Voice[]> {
-  // Even the module lookup can throw before a native Promise exists.
-  voiceDiscovery ??= Promise.resolve().then(() => speech().getAvailableVoicesAsync()).then(rankEnglishVoices).catch(() => {
-    voiceDiscovery = undefined;
+async function discover() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const list = await Promise.race([
+      speech().getAvailableVoicesAsync(),
+      new Promise<Voice[]>(resolve => { timer = setTimeout(() => resolve([]), 2500); }),
+    ]);
+    return Array.isArray(list) ? list : [];
+  } catch {
     return [];
-  });
-  return voiceDiscovery;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function warmDeviceVoice(refresh = false): Promise<VoiceChoice[]> {
+  if (!voiceDiscovery || refresh) voiceDiscovery = discover();
+  const request = voiceDiscovery;
+  const voices = buildVoiceCatalog(await request, getVoicePreferences().voiceId);
+  if (!voices.length && request === voiceDiscovery) voiceDiscovery = undefined;
+  return voices;
+}
+
+export function prefersCloud(enabled: boolean, id: string | null, choices: VoiceChoice[]) {
+  return enabled && (id === cloudVoiceId || (!id && !choices[0]?.natural));
 }
 
 function removeSpeechFile(uri: string) {
@@ -107,7 +109,9 @@ function playVoiceFile(uri: string, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-function speakWithVoice(message: string, signal: AbortSignal, voice?: Voice): Promise<boolean> {
+async function speakWithVoice(message: string, signal: AbortSignal, voice?: Voice): Promise<boolean> {
+  // Speech.stop() is global. A fast second preview must wait for the first to stop.
+  if (stoppingSpeech) await stoppingSpeech;
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve(false);
@@ -128,7 +132,8 @@ function speakWithVoice(message: string, signal: AbortSignal, voice?: Voice): Pr
     function stop() {
       if (settled || stopping) return;
       stopping = true;
-      void Promise.resolve().then(() => speech().stop()).catch(() => undefined).finally(() => {
+      stoppingSpeech = Promise.resolve().then(() => speech().stop()).catch(() => undefined).finally(() => {
+        stoppingSpeech = undefined;
         stopping = false;
         finish(started);
       });
@@ -154,14 +159,14 @@ function speakWithVoice(message: string, signal: AbortSignal, voice?: Voice): Pr
   });
 }
 
-export function createCallVoice(cloud: boolean) {
+export function createCallVoice(cloud: boolean, preview?: VoiceChoice | 'cloud') {
   const controller = new AbortController();
   const { voiceId } = getVoicePreferences();
   const available = new Map<string, string>();
   const pending = new Map<string, Promise<void>>();
 
   function prepare(message: string) {
-    if (!cloud || voiceId || controller.signal.aborted) return;
+    if (!cloud || controller.signal.aborted) return;
     const previous = pending.get(message);
     if (previous) return previous;
     const request = Promise.resolve().then(() => synthesizeDreamSpeech(message, controller.signal)).then((uri) => {
@@ -175,9 +180,11 @@ export function createCallVoice(cloud: boolean) {
 
   async function speak(message: string, waitForCloud = 3200) {
     if (controller.signal.aborted) return false;
-    const devices = warmDeviceVoice();
-    prepare(message);
+    const voices = preview ? [] : await warmDeviceVoice();
+    if (controller.signal.aborted) return false;
+    if (preview === 'cloud' || (!preview && prefersCloud(cloud, voiceId, voices))) prepare(message);
     try { await getAudio()?.setIsAudioActiveAsync(true); } catch { /* Continue with device speech. */ }
+    if (preview && preview !== 'cloud') return speakWithVoice(message, controller.signal, preview.device);
     const request = pending.get(message);
     if (request && waitForCloud && !available.has(message)) {
       let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -192,20 +199,17 @@ export function createCallVoice(cloud: boolean) {
       if (await playVoiceFile(uri, controller.signal).catch(() => { removeSpeechFile(uri); return false; })) return true;
     }
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const voices = await Promise.race([devices, new Promise<Voice[]>((resolve) => {
-      timer = setTimeout(() => resolve([]), 1500);
-    })]);
-    clearTimeout(timer);
-    const installed = voices.find((voice) => voice.identifier === voiceId) ?? voices[0];
-    const spoke = await speakWithVoice(message, controller.signal, installed);
+    if (preview === 'cloud') return false;
+    const installed = resolveVoice(voices, voiceId);
+    const spoke = await speakWithVoice(message, controller.signal, installed?.device);
     if (spoke || !installed || controller.signal.aborted) return spoke;
-    const local = voices.find((v) => v !== installed && !network.test(v.identifier + ' ' + v.name));
+    const local = installed.offline && installed.offline.identifier !== installed.id
+      ? installed.offline
+      : voices.find(item => item.id !== installed.id && item.offline)?.offline;
     return speakWithVoice(message, controller.signal, local);
   }
 
   return {
-    prepare,
     speak,
     close() {
       controller.abort();

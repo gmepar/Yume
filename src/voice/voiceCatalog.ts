@@ -58,6 +58,11 @@ const apple = new Map<string, Profile>([
   ['au-lee', ['Lee', 'Male']], ['ie-moira', ['Moira', 'Female']],
   ['in-veena', ['Veena', 'Female']], ['in-rishi', ['Rishi', 'Male']],
 ]);
+const siriLabels = new Map(Object.entries({
+  'us-female': 'Nicky', 'us-male': 'Aaron', 'gb-female': 'Martha', 'gb-male': 'Arthur',
+  'au-female': 'Catherine', 'au-male': 'Gordon', 'ie-female': 'Maeve', 'ie-male': 'Owen',
+  'ca-female': 'Claire', 'ca-male': 'Theo', 'in-female': 'Dia', 'in-male': 'Arun',
+}));
 
 function signature(id: string) {
   return id.toLowerCase().replace(/_/g, '-').replace(/-(local|network)$/, '')
@@ -76,17 +81,19 @@ function describe(device: Voice) {
   const appleId = /^com\.apple\.(?:voice\.en-([a-z]{2})|ttsbundle|speech\.voice)\.([a-z]+)$/.exec(key);
   const named = appleId && (!appleId[1] || appleId[1] === region) ? apple.get(region + '-' + appleId[2]) : undefined;
   const profile = googleVoice ?? named;
-  const gender = profile?.[1] ?? (siri && siri[2] === region ? (siri[1] === 'female' ? 'Female' : 'Male') : undefined);
+  const siriGender = siri && siri[2] === region ? (siri[1] === 'female' ? 'Female' : 'Male') : undefined;
+  const gender = profile?.[1] ?? siriGender;
+  const name = profile?.[0] ?? (siriGender ? siriLabels.get(region + '-' + siriGender.toLowerCase()) : undefined);
   const features = (device.identifier + ' ' + device.name).toLowerCase();
   const network = /(?:^|[-._\s])(?:network|online)(?:$|[-._\s])/.test(features);
   const premium = /premium|neural/.test(features);
   const enhanced = device.quality === 'Enhanced' || /enhanced/.test(features);
   const basic = /pico|e[-_ ]?speak|robot|fallback|legacy|[-_]language\b|#(?:fe)?male|low[-_ ]?quality/.test(features)
-    || (/samsung|com\.smt|compact/.test(features) && !premium && !siri)
+    || (/samsung|com\.smt|compact/.test(features) && !premium)
     || /^(?:default|en(?:[-_][a-z]{2})?)$/i.test(device.identifier);
   const natural = !basic && Boolean(googleVoice || network || premium || enhanced || siri || key.startsWith('com.apple.siri.'));
   const quality = (natural ? 100 : 0) + (basic ? 0 : 10) + (network ? 8 : 0) + (premium ? 6 : 0) + (enhanced ? 4 : 0);
-  return { key, device, quality, natural, network, gender, name: profile?.[0], accent: accents.get(region ?? ''),
+  return { key, device, quality, natural, network, gender, name, accent: accents.get(region ?? ''),
     order: googleVoice ? morningOrder.indexOf(code) : morningOrder.length };
 }
 
@@ -116,12 +123,17 @@ export function buildVoiceCatalog(voices: readonly Voice[], savedId?: string | n
   const savedKey = savedId && signature(savedId);
   const saved = savedKey && pool.find(item => item.key === savedKey);
   if (saved && !visible.includes(saved)) visible[limit - 1] = saved;
+  // Older iOS releases can expose the same label under two different IDs.
+  const usedNames = new Set<string>();
   let unnamed = 0;
-  return visible.map(item => ({
-    id: item.device.identifier, device: item.device, offline: item.offline,
-    label: item.name ?? 'Voice ' + ++unnamed, gender: item.gender,
-    language: 'English', accent: item.accent, natural: item.natural,
-  }));
+  return visible.map(item => {
+    const label = item.name && !usedNames.has(item.name) ? item.name : 'Voice ' + ++unnamed;
+    usedNames.add(label);
+    return {
+      id: item.device.identifier, device: item.device, offline: item.offline, label,
+      gender: item.gender, language: 'English', accent: item.accent, natural: item.natural,
+    };
+  });
 }
 
 export function resolveVoice(choices: VoiceChoice[], id?: string | null) {
