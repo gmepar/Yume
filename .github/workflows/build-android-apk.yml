@@ -132,6 +132,8 @@ jobs:
           set -euo pipefail
           sudo chown "$USER" /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          # Each step gets a new shell. Keep adb available to the smoke test and cleanup.
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install 'emulator' "$image"
           # SDK tools and the emulator can choose different default AVD directories on Linux.
@@ -172,6 +174,7 @@ jobs:
         env:
           YUME_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
+          adb version
           args=()
           if [[ -n "${YUME_BASELINE:-}" ]]; then args+=(--baseline "$YUME_BASELINE"); fi
           python3 scripts/android-launch-smoke.py Yume.apk "${args[@]}"
