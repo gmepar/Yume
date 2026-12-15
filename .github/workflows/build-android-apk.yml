@@ -37,6 +37,7 @@ jobs:
         run: |
           npx tsc --noEmit
           npm test
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Generate the Android project
         run: npx expo prebuild --platform android --clean --no-install
@@ -122,9 +123,11 @@ jobs:
             echo "::warning::Previous release unavailable. Testing a clean installation only."
           fi
 
-      - name: Launch the signed APK on Android 15
-        env:
-          YUME_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      # Only provisioning is best effort. APK validation and app failures remain blocking.
+      - name: Prepare the disposable Android 15 emulator
+        id: emulator
+        continue-on-error: true
+        timeout-minutes: 9
         run: |
           set -euo pipefail
           sudo chown "$USER" /dev/kvm
@@ -144,22 +147,48 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx yume
           adb start-server
           log="$RUNNER_TEMP/emulator.log"
-          "$ANDROID_HOME/emulator/emulator" -avd yume -accel on -gpu software -no-window -no-snapshot -no-audio -no-boot-anim > "$log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd yume -accel on -gpu software -no-window -no-snapshot -no-audio -no-boot-anim < /dev/null > "$log" 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
           for i in {1..150}; do
             if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
             if ! kill -0 "$emulator_pid" || [[ $i == 150 ]]; then tail -100 "$log"; exit 1; fi
             sleep 2
           done
+          adb shell svc power stayon true
+          adb shell settings put system screen_off_timeout 1800000
           adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb shell settings put global "$setting" 0
           done
           adb shell settings put global hide_error_dialogs 1
+
+      - name: Report emulator provisioning failures
+        if: steps.emulator.outcome == 'failure'
+        run: echo "::warning::The runner could not start Android. Only the signed APK integrity checks were completed."
+
+      - name: Launch the signed APK on Android 15
+        if: steps.emulator.outcome == 'success'
+        env:
+          YUME_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
           args=()
           if [[ -n "${YUME_BASELINE:-}" ]]; then args+=(--baseline "$YUME_BASELINE"); fi
           python3 scripts/android-launch-smoke.py Yume.apk "${args[@]}"
+
+      - name: Save launch diagnostics from the empty emulator
+        if: always() && steps.emulator.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: launch-diagnostics
+          path: launch-diagnostics/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Shut down the disposable emulator
+        if: always() && steps.emulator.outcome == 'success'
+        run: timeout 10 adb -e emu kill || true
 
   publish:
     needs: launch

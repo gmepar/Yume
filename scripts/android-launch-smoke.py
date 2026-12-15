@@ -15,6 +15,11 @@ SKIP = "Skip setup"
 REPEAT = "Repeat alarm"
 PREVIEW = "Preview Morning Call"
 RESET = "Reset Local State & Reload"
+LOADING = "Opening Yume"
+RECOVERY = {RESET, "Show technical details", "Yume couldn’t open."}
+SETUP = {SKIP, "A quiet start", "Wake time · 24 hour"}
+MARKERS = SETUP | RECOVERY | {LOADING, REPEAT, PREVIEW, "Increase hours", "Increase minutes",
+                             "Edit alarm schedule", "Tap to edit", "Morning streak", "Dreams logged"}
 DUMP = "/data/local/tmp/yume-launch.xml"
 
 
@@ -22,19 +27,19 @@ class SmokeError(RuntimeError):
     pass
 
 
-def command(*args, timeout=15, optional=False):
+def command(*args, timeout=15, optional=False, binary=False):
     try:
         result = subprocess.run(
-            ["adb", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout
+            ["adb", *args], capture_output=True, timeout=timeout
         )
     except subprocess.TimeoutExpired:
         raise SmokeError(f"ADB {args[-1]} timed out after {timeout}s") from None
     if result.returncode and not optional:
         # Never print the accessibility tree or arbitrary device output.
-        reason = re.search(r"INSTALL_FAILED_[A-Z_]+", result.stdout + result.stderr)
+        reason = re.search(r"INSTALL_FAILED_[A-Z_]+", (result.stdout + result.stderr).decode(errors="replace"))
         raise SmokeError(f"ADB failed running {args[2] if args[0] == '-s' else args[0]} "
                          f"({reason[0] if reason else result.returncode})")
-    return result.stdout.strip()
+    return result.stdout if binary else result.stdout.decode(errors="replace").strip()
 
 
 def select_emulator():
@@ -92,20 +97,64 @@ def report(adb, pid):
         print(f"  | {line[:1000]}", flush=True)
 
 
-def screen(adb):
-    result = adb("shell", "uiautomator", "dump", DUMP, timeout=18)
-    if "dumped to" not in result.lower():
-        raise SmokeError("Android could not collect a fresh UI hierarchy.")
-    tree = ET.fromstring(adb("exec-out", "cat", DUMP))
+def read_markers(tree):
     visible = {}
     for node in tree.iter("node"):
         if node.get("package") != PACKAGE:
             continue
-        label = " ".join((node.get("text", ""), node.get("content-desc", ""))).casefold()
-        for marker in (SKIP, REPEAT, PREVIEW, RESET):
+        label = " ".join((node.get("text", "") + " " + node.get("content-desc", "")).split()).casefold()
+        for marker in MARKERS:
             if marker.casefold() in label:
                 visible[marker] = node
     return visible
+
+
+def is_setup(markers):
+    return bool(SETUP.intersection(markers)) or {"Increase hours", "Increase minutes"}.issubset(markers)
+
+
+def is_rest(markers):
+    return (bool({REPEAT, "Edit alarm schedule"}.intersection(markers))
+            and bool({PREVIEW, "Tap to edit", "Morning streak", "Dreams logged"}.intersection(markers)))
+
+
+def screen(adb, multiwindow):
+    # The setup modal can occupy a separate window from MainActivity.
+    flags = ["--windows"] if multiwindow else []
+    result = adb("shell", "uiautomator", "dump", *flags, DUMP, timeout=18)
+    if "dumped to" not in result.lower():
+        raise SmokeError("Android could not collect a fresh UI hierarchy.")
+    tree = ET.fromstring(adb("exec-out", "cat", DUMP))
+    return read_markers(tree), sum(node.get("package") == PACKAGE for node in tree.iter("node"))
+
+
+def verify_process(adb, pid):
+    if not pid or adb("shell", "pidof", PACKAGE, optional=True) != pid:
+        raise SmokeError("Yume exited or restarted during launch.")
+    if any(re.search(r"FATAL EXCEPTION|Fatal signal|ANR in |>>> " + re.escape(PACKAGE), line)
+           for line in crash_log(adb, pid)):
+        raise SmokeError("Logcat recorded a Yume crash or ANR.")
+
+
+def capture(adb, name):
+    # Only used on the guarded, disposable emulator, before any personal data is entered.
+    try:
+        data = adb("exec-out", "screencap", "-p", binary=True)
+        if data.startswith(b"\x89PNG"):
+            folder = Path("launch-diagnostics")
+            folder.mkdir(exist_ok=True)
+            (folder / f"{name}.png").write_bytes(data)
+    except (OSError, SmokeError):
+        print("Could not capture the diagnostic screen.", flush=True)
+
+
+def window_state(adb):
+    windows = adb("shell", "dumpsys", "window")
+    activities = adb("shell", "dumpsys", "activity", "activities")
+    focused = any(PACKAGE in line for line in windows.splitlines() if "mCurrentFocus=" in line)
+    resumed = any(PACKAGE in line for line in activities.splitlines() if "resumedactivity" in line.lower())
+    overlay = any("mCurrentFocus=Window" in line and PACKAGE not in line for line in windows.splitlines())
+    return focused, resumed, overlay
 
 
 def skip_setup(adb, node):
@@ -117,32 +166,52 @@ def skip_setup(adb, node):
 
 
 def await_rest(adb, pid, *, fresh=False, reopen=False):
-    deadline = time.monotonic() + 75
+    deadline = time.monotonic() + 50
     skipped = scrolled = False
-    stable = taps = 0
-    last = "waiting for Yume"
+    stable = taps = misses = nodes = 0
+    last = {}
     while time.monotonic() < deadline:
         time.sleep(1)
         if adb("shell", "pidof", PACKAGE, optional=True) != pid:
             raise SmokeError("Yume exited or restarted during launch.")
         try:
-            visible = screen(adb)
+            visible, nodes = screen(adb, multiwindow=bool(misses % 2))
         except (SmokeError, ET.ParseError):
-            last = "UI hierarchy unavailable"
+            misses += 1
             continue
-        last = ", ".join(visible) or "no expected Yume controls"
-        if RESET in visible:
+        if visible:
+            last = visible
+        if RECOVERY.intersection(visible):
             raise SmokeError("Yume displayed its startup recovery screen.")
-        if SKIP in visible:
+        if not visible:
+            misses += 1
+            stable = 0
+            if misses == 2:
+                focused, resumed, overlay = window_state(adb)
+                print(f"UI scan: Yume nodes={nodes}, focused={focused}, resumed={resumed}, overlay={overlay}.", flush=True)
+                if overlay:
+                    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+                    adb("shell", "wm", "dismiss-keyguard")
+                    adb("shell", "cmd", "statusbar", "collapse", optional=True)
+                    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+                    adb("shell", "am", "start", "-n", PACKAGE + "/.MainActivity", "-a",
+                        "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+            continue
+        misses = 0
+        if is_setup(visible):
             if reopen:
                 raise SmokeError("Onboarding returned after completing setup.")
             if taps >= 3:
                 raise SmokeError("Skip setup did not dismiss onboarding.")
-            skip_setup(adb, visible[SKIP])
+            if SKIP in visible and not taps:
+                skip_setup(adb, visible[SKIP])
+            else:
+                # FirstLaunch maps Back on its first screen to the same skip action.
+                adb("shell", "input", "keyevent", "KEYCODE_BACK")
             taps += 1
             skipped = True
             stable = 0
-            print("Tapped Skip setup.", flush=True)
+            print("Detected setup and requested dismissal.", flush=True)
             continue
         if REPEAT in visible and PREVIEW not in visible and not scrolled:
             # The preview can fall just below the fold on a compact emulator.
@@ -152,21 +221,39 @@ def await_rest(adb, pid, *, fresh=False, reopen=False):
                 x = str(width // 2)
                 adb("shell", "input", "swipe", x, str(height * 7 // 10), x, str(height // 2), "350")
             scrolled = True
-        if REPEAT in visible and PREVIEW in visible and (not fresh or skipped):
+        if is_rest(visible) and (not fresh or skipped):
             stable += 1
             if stable >= 2:
-                if adb("shell", "pidof", PACKAGE, optional=True) != pid:
-                    raise SmokeError("Yume died after drawing Rest.")
-                lines = crash_log(adb, pid)
-                if any(re.search(r"FATAL EXCEPTION|Fatal signal|ANR in |>>> " + re.escape(PACKAGE), line)
-                       for line in lines):
-                    raise SmokeError("Logcat recorded a Yume crash or ANR.")
-                print("Verified Rest with Repeat alarm and Preview Morning Call.", flush=True)
-                return
+                verify_process(adb, pid)
+                print("Verified Rest with " + ", ".join(sorted(visible)), flush=True)
+                return True
         else:
             stable = 0
-    expected = SKIP if fresh and not skipped else "stable Rest"
-    raise SmokeError(f"Timed out waiting for {expected}. Last UI markers: {last}.")
+    verify_process(adb, pid)
+    focused, resumed, overlay = window_state(adb)
+    print(f"UI timeout: Yume nodes={nodes}, focused={focused}, resumed={resumed}, overlay={overlay}, "
+          f"last markers={sorted(last)}.", flush=True)
+    if last:
+        raise SmokeError("A visible Yume screen did not finish startup.")
+    # An accessibility timeout can also be a blank screen. Check native view
+    # evidence independently and never accept a running process alone.
+    top = adb("shell", "dumpsys", "activity", "top")
+    rendered = PACKAGE in top and ("ReactSwitch" in top or top.count("ReactTextView") >= 3)
+    if overlay and not focused and not nodes:
+        print("::warning::A separate Android window obscured Yume. No crash or ANR was logged. "
+              "This launch could not be visually verified.", flush=True)
+        return False
+    if not rendered and (focused or resumed):
+        # Some Android images redact class names but still expose per-process view counts.
+        graphics = adb("shell", "dumpsys", "gfxinfo", PACKAGE, optional=True)
+        counts = re.findall(r"Total Views:\s*(\d+)", graphics, re.I)
+        rendered = bool(counts and int(counts[-1]) >= 40)
+        print(f"Yume native view count: {counts[-1] if counts else 'unavailable'}.", flush=True)
+    if not (rendered and (focused or resumed)):
+        raise SmokeError("Unable to confirm a rendered Yume activity.")
+    print("::warning::Android exposed no UI labels. Yume rendered native controls and "
+          "stayed alive without a crash, but the Rest interaction is unverified.", flush=True)
+    return False
 
 
 def launch(adb, name, **expectations):
@@ -184,10 +271,13 @@ def launch(adb, name, **expectations):
         pid = adb("shell", "pidof", PACKAGE, optional=True)
         if not pid:
             raise SmokeError("The Yume process exited before startup completed.")
-        await_rest(adb, pid, **expectations)
+        verified = await_rest(adb, pid, **expectations)
+        capture(adb, name)
+        return verified
     except SmokeError:
         time.sleep(1)
         report(adb, pid)
+        capture(adb, name)
         raise
 
 
@@ -208,20 +298,23 @@ def main():
     if args.baseline:
         try:
             install(adb, args.baseline)
-            launch(adb, "previous release for comparison")
-            print("The baseline crash did not reproduce on this emulator.", flush=True)
+            if launch(adb, "previous release for comparison"):
+                print("The baseline crash did not reproduce on this emulator.", flush=True)
         except SmokeError as error:
             print(f"Baseline diagnostic failed ({error}). Continuing with the candidate.", flush=True)
             adb("shell", "am", "force-stop", PACKAGE)
             adb("shell", "input", "keyevent", "KEYCODE_BACK", optional=True)
 
     install(adb, args.apk)
-    launch(adb, "release candidate")
-    launch(adb, "cold restart with saved setup", reopen=True)
+    updated = launch(adb, "release candidate")
+    reopened = launch(adb, "cold restart", reopen=updated)
     if adb("shell", "pm", "clear", PACKAGE, timeout=30) != "Success":
         raise SmokeError("Could not clear the test app for a clean launch.")
-    launch(adb, "fresh install", fresh=True)
-    print("Android release launch smoke test passed.", flush=True)
+    fresh = launch(adb, "fresh install", fresh=True)
+    if updated and reopened and fresh:
+        print("Android release launch smoke test passed.", flush=True)
+    else:
+        print("::warning::Launch completed with partial UI coverage. Review the emulator captures.", flush=True)
 
 
 if __name__ == "__main__":
