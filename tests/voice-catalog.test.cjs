@@ -66,9 +66,27 @@ test('only explicit Siri identifiers supply gender and premium beats the compact
   ]);
   assert.equal(voices.length, 3);
   assert.equal(voices[0].id, siri + 'premium');
+  assert.equal(voices[0].label, 'Nicky');
   assert.equal(voices[0].gender, 'Female');
   for (const other of voices.slice(1)) assert.equal(other.gender, undefined);
   voices.forEach(checkDisplay);
+});
+
+test('engine quality claims cannot let legacy voices displace natural choices', () => {
+  const legacy = [
+    'en-US-language', 'en-us-x-sfg#male_1-local', 'Samsung-default', 'pico',
+    'com.apple.voice.compact.en-US.Samantha', 'com.apple.ttsbundle.siri_male_en-US_compact',
+  ].map(id => voice(id, 'en-US', 'Enhanced'));
+  const choices = buildVoiceCatalog([...legacy, google('US', 'sfg')]);
+  assert.equal(choices.length, 1);
+  assert.equal(choices[0].gender, 'Female');
+  assert.equal(choices[0].id, 'en-us-x-sfg-network');
+});
+
+test('an unknown speaker without a region gets no invented accent, gender or system label', () => {
+  const [entry] = buildVoiceCatalog([voice('vendor#male-local', 'en', 'Default', 'en-US-x-tpf-local')]);
+  assert.deepEqual(formatVoice(entry), { title: 'Voice 1', subtitle: 'English' });
+  assert.equal(entry.gender, undefined);
 });
 
 test('natural options suppress robotic defaults even if the saved preference was a basic voice', () => {
